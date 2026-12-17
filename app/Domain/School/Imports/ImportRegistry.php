@@ -10,6 +10,7 @@ final class ImportRegistry
         return [
             'students' => StudentImport::class,
             'staff' => StaffImport::class,
+            'questions' => QuestionImport::class,
         ];
     }
 

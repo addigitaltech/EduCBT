@@ -85,7 +85,7 @@ php artisan storage:link --no-interaction 2>/dev/null || true   # lets the schoo
 # 4. Front-end --------------------------------------------------------------------
 say "Installing front-end dependencies"
 npm install --no-audit --no-fund
-npm install --save --no-audit --no-fund lucide alpinejs @fontsource-variable/inter
+npm install --save --no-audit --no-fund lucide alpinejs @fontsource-variable/inter katex
 
 node -e '
   const p = require("./package.json");

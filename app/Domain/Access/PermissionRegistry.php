@@ -39,6 +39,18 @@ final class PermissionRegistry
             'staff.manage' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'Add and change staff and issue their sign-in details'],
             'staff.import' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'Import staff from a file'],
             'teaching.manage' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'Assign teachers to classes and subjects'],
+
+            // Question bank (Phase 3). Available in both profiles unless marked otherwise.
+            'questions.view' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'See questions you wrote and approved questions in your subjects'],
+            'questions.view_all' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'See every question, in every subject'],
+            'questions.manage' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Write questions and change your own'],
+            'questions.manage_all' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Change any question that is not locked'],
+            'questions.review' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Approve questions or send them back for changes'],
+            'questions.approve_own' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Approve questions you wrote yourself'],
+            'questions.export' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Download questions with their answers as a file'],
+            'questions.import' => ['scope' => 'school', 'group' => 'Question bank', 'description' => 'Import questions from a file'],
+            'topics.manage' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Add and change categories and topics'],
+            'taxonomy.manage' => ['scope' => 'central', 'group' => 'Question bank', 'description' => 'Add and change subjects and education levels'],
         ];
     }
 

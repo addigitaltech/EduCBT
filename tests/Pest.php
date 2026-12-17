@@ -136,3 +136,61 @@ function skipUnlessSchool(): void
         test()->markTestSkipped('School profile only.');
     }
 }
+
+
+/*
+|--------------------------------------------------------------------------
+| Question-bank helpers (Phase 3, both profiles)
+|--------------------------------------------------------------------------
+*/
+
+function skipUnlessCentral(): void
+{
+    if (! Profile::current()->isCentral()) {
+        test()->markTestSkipped('Central profile only.');
+    }
+}
+
+function questionSubject(string $name = 'Mathematics'): \App\Domain\Academics\Models\Subject
+{
+    return \App\Domain\Academics\Models\Subject::query()->firstOrCreate(['name' => $name], ['status' => 'active']);
+}
+
+/** @param array<string, mixed> $overrides @return array<string, mixed> */
+function questionData(array $overrides = []): array
+{
+    return $overrides + [
+        'subject_id' => questionSubject()->id,
+        'difficulty' => 'medium',
+        'rights_status' => 'owned',
+        'stem' => 'What is $2 + 2$?',
+        'options' => ['3', '4', '5', '6'],
+        'correct' => 'B',
+    ];
+}
+
+/** @param array<string, mixed> $overrides */
+function makeQuestion(array $overrides = [], ?User $by = null): \App\Domain\QuestionBank\Models\Question
+{
+    return app(\App\Domain\QuestionBank\Actions\SaveQuestion::class)->create(questionData($overrides), $by ?? adminUser());
+}
+
+/** A question that has been sent for review and approved. @param array<string, mixed> $overrides */
+function approvedQuestion(array $overrides = [], ?User $author = null): \App\Domain\QuestionBank\Models\Question
+{
+    $author ??= adminUser();
+    $workflow = app(\App\Domain\QuestionBank\Actions\QuestionWorkflow::class);
+    $question = makeQuestion($overrides, $author);
+    $workflow->submit($question, $author);
+
+    return $workflow->approve($question->refresh(), $author);
+}
+
+/** A question as it would arrive from a central release (read-only in a school). */
+function centralQuestion(): \App\Domain\QuestionBank\Models\Question
+{
+    $question = approvedQuestion(['stem' => 'Central question '.uniqid()]);
+    $question->forceFill(['origin' => 'central'])->save();
+
+    return $question->refresh();
+}

@@ -4,8 +4,8 @@
 
 @section('content')
     <div class="page-header">
-        <div><h1>Import {{ strtolower($label) }}</h1><p>Add many people at once from a CSV file.</p></div>
-        <a class="btn btn-secondary" href="{{ $kind === 'students' ? route('students.index') : route('staff.index') }}">Back</a>
+        <div><h1>Import {{ strtolower($label) }}</h1><p>{{ $kind === 'questions' ? 'Add many questions at once from a CSV file.' : 'Add many people at once from a CSV file.' }}</p></div>
+        <a class="btn btn-secondary" href="{{ match ($kind) { 'students' => route('students.index'), 'questions' => route('questions.index'), default => route('staff.index') } }}">Back</a>
     </div>
 
     <div class="stack-lg" style="max-width: 44rem">

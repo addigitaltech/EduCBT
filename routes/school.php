@@ -110,8 +110,8 @@ Route::middleware(['auth', 'account.active', 'password.changed'])->group(functio
         Route::get('/batch/{batch}/problems', [ImportController::class, 'errors'])->name('imports.errors');
         Route::delete('/batch/{batch}', [ImportController::class, 'cancel'])->name('imports.cancel');
 
-        Route::get('/{kind}/create', [ImportController::class, 'create'])->whereIn('kind', ['students', 'staff'])->name('imports.create');
-        Route::get('/{kind}/template', [ImportController::class, 'template'])->whereIn('kind', ['students', 'staff'])->name('imports.template');
-        Route::post('/{kind}', [ImportController::class, 'store'])->whereIn('kind', ['students', 'staff'])->name('imports.store');
+        Route::get('/{kind}/create', [ImportController::class, 'create'])->whereIn('kind', ['students', 'staff', 'questions'])->name('imports.create');
+        Route::get('/{kind}/template', [ImportController::class, 'template'])->whereIn('kind', ['students', 'staff', 'questions'])->name('imports.template');
+        Route::post('/{kind}', [ImportController::class, 'store'])->whereIn('kind', ['students', 'staff', 'questions'])->name('imports.store');
     });
 });

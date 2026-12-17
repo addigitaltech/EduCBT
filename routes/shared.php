@@ -3,6 +3,9 @@
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\QuestionBank\QuestionController;
+use App\Http\Controllers\QuestionBank\QuestionMediaController;
+use App\Http\Controllers\QuestionBank\TopicController;
 use App\Http\Controllers\Settings\AuditLogController;
 use App\Http\Controllers\Settings\RoleController;
 use App\Http\Controllers\Settings\SettingsController;
@@ -61,4 +64,31 @@ Route::middleware(['auth', 'account.active'])->group(function (): void {
             Route::get('/audit-log', AuditLogController::class)->middleware('can:audit.view')->name('audit.index');
         });
     });
+});
+
+// ---- Question bank (both profiles) -----------------------------------------------------
+// Specific paths come before /{question} so they are never read as a question id.
+Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('questions')->group(function (): void {
+    Route::get('/', [QuestionController::class, 'index'])->middleware('can:questions.view')->name('questions.index');
+    Route::get('/export', [QuestionController::class, 'export'])->middleware('can:questions.export')->name('questions.export');
+    Route::get('/create', [QuestionController::class, 'create'])->middleware('can:questions.manage')->name('questions.create');
+    Route::post('/', [QuestionController::class, 'store'])->middleware('can:questions.manage')->name('questions.store');
+
+    Route::get('/topics', [TopicController::class, 'index'])->middleware('can:questions.view')->name('topics.index');
+    Route::post('/topics', [TopicController::class, 'store'])->middleware('can:topics.manage')->name('topics.store');
+    Route::put('/topics/{topic}', [TopicController::class, 'update'])->middleware('can:topics.manage')->name('topics.update');
+    Route::post('/topics/{topic}/status', [TopicController::class, 'status'])->middleware('can:topics.manage')->name('topics.status');
+
+    Route::get('/media/{media}', QuestionMediaController::class)->middleware('can:questions.view')->name('questions.media');
+
+    Route::get('/{question}', [QuestionController::class, 'show'])->middleware('can:questions.view')->name('questions.show');
+    Route::get('/{question}/edit', [QuestionController::class, 'edit'])->middleware('can:questions.manage')->name('questions.edit');
+    Route::put('/{question}', [QuestionController::class, 'update'])->middleware('can:questions.manage')->name('questions.update');
+    Route::post('/{question}/submit', [QuestionController::class, 'submit'])->middleware('can:questions.manage')->name('questions.submit');
+    Route::post('/{question}/withdraw', [QuestionController::class, 'withdraw'])->middleware('can:questions.view')->name('questions.withdraw');
+    Route::post('/{question}/approve', [QuestionController::class, 'approve'])->middleware('can:questions.review')->name('questions.approve');
+    Route::post('/{question}/changes', [QuestionController::class, 'requestChanges'])->middleware('can:questions.review')->name('questions.changes');
+    Route::post('/{question}/archive', [QuestionController::class, 'archive'])->middleware('can:questions.manage')->name('questions.archive');
+    Route::post('/{question}/restore', [QuestionController::class, 'restore'])->middleware('can:questions.manage')->name('questions.restore');
+    Route::post('/{question}/fork', [QuestionController::class, 'fork'])->middleware('can:questions.manage')->name('questions.fork');
 });

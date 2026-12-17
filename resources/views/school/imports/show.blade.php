@@ -18,7 +18,7 @@
                 <i data-lucide="circle-check" class="icon" aria-hidden="true"></i>
                 <div class="stack">
                     <p><strong>Import finished.</strong> {{ $batch->committed_rows }} added, {{ $batch->duplicate_rows }} already existed (skipped), {{ $batch->error_rows }} not imported.</p>
-                    @if ($batch->kind === 'students')<p>The new students cannot sign in yet. Issue their sign-in details from <a href="{{ route('students.credentials.form') }}">Student sign-in details</a>.</p>@else<p>The new staff cannot sign in yet. Create their sign-in details from <a href="{{ route('staff.index') }}">Staff</a>.</p>@endif
+                    @if ($batch->kind === 'students')<p>The new students cannot sign in yet. Issue their sign-in details from <a href="{{ route('students.credentials.form') }}">Student sign-in details</a>.</p>@elseif ($batch->kind === 'questions')<p>The new questions are drafts. Open the <a href="{{ route('questions.index') }}">question bank</a> to check them and send them for review.</p>@else<p>The new staff cannot sign in yet. Create their sign-in details from <a href="{{ route('staff.index') }}">Staff</a>.</p>@endif
                 </div>
             </div>
         @elseif ($batch->status === 'failed')

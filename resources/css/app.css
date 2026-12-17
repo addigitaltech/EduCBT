@@ -197,3 +197,19 @@ details.panel > .panel__body { padding: 1rem; }
     .card { border: 0; padding: 0; }
     .slips tr { break-inside: avoid; }
 }
+
+/* ---------- Phase 3 additions: question bank ---------- */
+.q-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.q-snippet { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+.q-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.q-options li { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.625rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.q-options li.is-correct { border-color: #b7dfc4; background: var(--ok-bg); }
+.q-label { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; height: 1.75rem; border-radius: 999px; background: #e8ecf2; color: #38445a; font-weight: 700; flex: none; }
+.q-media { margin: 0.5rem 0; }
+.q-media img, .q-media-edit img { max-width: 100%; max-height: 14rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.q-media-edit { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.375rem; }
+.q-option-edit { display: grid; gap: 0.375rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.q-preview { padding: 0.5rem 0.75rem; border: 1px dashed var(--line); border-radius: var(--radius); min-height: 2.5rem; }
+.q-preview-small:empty { display: none; }
+.label-like { font-weight: 600; display: block; }
+.katex-display { overflow-x: auto; overflow-y: hidden; }

@@ -30,6 +30,14 @@ final class NavigationRegistry
             }
         }
 
+        if ($user->can('questions.view')) {
+            $items[] = new NavItem('Question bank', 'questions.index', 'library', ['questions.*', 'topics.*']);
+        }
+
+        if (Profile::current()->isCentral() && $user->can('taxonomy.manage')) {
+            $items[] = new NavItem('Subjects and levels', 'taxonomy.index', 'tags', ['taxonomy.*']);
+        }
+
         if ($user->can('system.health.view')) {
             $items[] = new NavItem('System health', 'system.health', 'activity');
         }
