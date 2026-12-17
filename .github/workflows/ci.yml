@@ -23,7 +23,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, intl, bcmath, sodium, pdo_sqlite, sqlite3
+          extensions: mbstring, intl, bcmath, sodium, gd, pdo_sqlite, sqlite3
           coverage: none
       - uses: actions/setup-node@v4
         with:
@@ -67,7 +67,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, intl, bcmath, sodium, pdo_mysql
+          extensions: mbstring, intl, bcmath, sodium, gd, pdo_mysql
           coverage: none
       - uses: actions/setup-node@v4
         with:
@@ -85,7 +85,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, intl, bcmath, sodium, pdo_sqlite, sqlite3
+          extensions: mbstring, intl, bcmath, sodium, gd, pdo_sqlite, sqlite3
           coverage: none
       - uses: actions/setup-node@v4
         with:
@@ -110,7 +110,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, intl, bcmath, sodium, pdo_sqlite, sqlite3
+          extensions: mbstring, intl, bcmath, sodium, gd, pdo_sqlite, sqlite3
           coverage: none
       - uses: actions/setup-node@v4
         with:

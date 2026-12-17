@@ -25,6 +25,20 @@ final class PermissionRegistry
             'settings.manage' => ['scope' => 'shared', 'group' => 'Settings', 'description' => 'Change security and appearance settings'],
             'audit.view' => ['scope' => 'shared', 'group' => 'Audit', 'description' => 'Read the audit log'],
             'system.health.view' => ['scope' => 'shared', 'group' => 'System', 'description' => 'See system health'],
+
+            // School profile (Phase 2)
+            'school.profile.manage' => ['scope' => 'school', 'group' => 'School', 'description' => 'Change the school profile and run the setup wizard'],
+            'academics.view' => ['scope' => 'school', 'group' => 'Academics', 'description' => 'See sessions, terms, classes, arms and subjects'],
+            'academics.manage' => ['scope' => 'school', 'group' => 'Academics', 'description' => 'Change sessions, terms, classes, arms and subjects'],
+            'students.view' => ['scope' => 'school', 'group' => 'Students', 'description' => 'See students in the classes you teach'],
+            'students.view_all' => ['scope' => 'school', 'group' => 'Students', 'description' => 'See every student in the school'],
+            'students.manage' => ['scope' => 'school', 'group' => 'Students', 'description' => 'Add and change students, guardians and enrolments'],
+            'students.credentials' => ['scope' => 'school', 'group' => 'Students', 'description' => 'Issue and reset student sign-in details'],
+            'students.import' => ['scope' => 'school', 'group' => 'Students', 'description' => 'Import students from a file'],
+            'staff.view' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'See staff and what they teach'],
+            'staff.manage' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'Add and change staff and issue their sign-in details'],
+            'staff.import' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'Import staff from a file'],
+            'teaching.manage' => ['scope' => 'school', 'group' => 'Staff', 'description' => 'Assign teachers to classes and subjects'],
         ];
     }
 

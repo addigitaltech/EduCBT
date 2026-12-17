@@ -1,0 +1,32 @@
+<?php
+
+use App\Support\Profile\Profile;
+use Illuminate\Support\Facades\Route;
+
+it('registers school-only routes in the school profile and never in central', function (): void {
+    foreach (['students.index', 'staff.index', 'academics.sessions', 'setup.index', 'imports.show', 'settings.school'] as $name) {
+        expect(Route::has($name))->toBe(Profile::current()->isSchool());
+    }
+});
+
+it('does not show school navigation or settings tabs in the central profile', function (): void {
+    $page = $this->actingAs(adminUser())->get('/settings/users')->assertOk();
+
+    if (Profile::current()->isCentral()) {
+        $page->assertDontSee('School profile')->assertDontSee('Students');
+    } else {
+        $page->assertSee('School profile')->assertSee('Students');
+    }
+});
+
+it('has no school tables in the central database and no central-only tables in a school', function (): void {
+    $schoolTables = ['students', 'student_enrollments', 'classes', 'academic_sessions', 'import_batches', 'school_profile', 'teaching_assignments'];
+
+    foreach ($schoolTables as $table) {
+        expect(\Illuminate\Support\Facades\Schema::hasTable($table))->toBe(Profile::current()->isSchool());
+    }
+
+    // Shared taxonomy tables exist in both profiles.
+    expect(\Illuminate\Support\Facades\Schema::hasTable('subjects'))->toBeTrue()
+        ->and(\Illuminate\Support\Facades\Schema::hasTable('education_levels'))->toBeTrue();
+});

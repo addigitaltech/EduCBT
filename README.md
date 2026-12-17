@@ -15,7 +15,8 @@ Each deployment has its own environment, database and storage, and is installed 
 |---|---|---|
 | 0 | Discovery, data design, plans | Done (see `docs/design/`) |
 | 1 | Foundation: profiles, sign-in, roles and permissions, audit, settings, responsive shell, health checks | **Written, not yet tested** (see `docs/PHASE-1-REPORT.md`) |
-| 2 - 9 | School foundation through hardening | Planned |
+| 2 | School foundation: setup wizard, sessions and terms, classes and arms, subjects, staff, students, guardians, enrolments, teaching assignments, CSV imports | **Written, not yet tested** (see `docs/PHASE-2-REPORT.md`) |
+| 3 - 9 | Question bank through hardening | Planned |
 
 Nothing in this repository is described as working, secure or tested until the CI jobs have run and passed. See `docs/PROCESS.md`.
 

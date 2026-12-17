@@ -17,7 +17,7 @@ function staffRole(string $slug): Role
 function firstAssignableSlug(): string
 {
     foreach (RoleCatalog::for(Profile::current()) as $role) {
-        if ($role['assignable'] && ! $role['locked'] && $role['permissions'] === []) {
+        if ($role['assignable'] && ! $role['locked']) {
             return $role['slug'];
         }
     }

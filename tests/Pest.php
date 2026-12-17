@@ -64,3 +64,75 @@ function allPermissionKeys(): array
 {
     return array_keys(PermissionRegistry::forProfile(Profile::current()));
 }
+
+
+/*
+|--------------------------------------------------------------------------
+| School-profile helpers (used by tests/Feature/School)
+|--------------------------------------------------------------------------
+*/
+
+function activeSession(string $name = '2026/2027'): \App\Domain\Academics\Models\AcademicSession
+{
+    $session = \App\Domain\Academics\Models\AcademicSession::query()->create([
+        'name' => $name,
+        'starts_on' => '2026-09-01',
+        'ends_on' => '2027-07-31',
+        'status' => 'active',
+        'active_flag' => 1,
+    ]);
+
+    \App\Domain\Academics\Models\Term::query()->create([
+        'session_id' => $session->id,
+        'name' => 'First term',
+        'sequence' => 1,
+        'starts_on' => '2026-09-01',
+        'ends_on' => '2026-12-15',
+        'status' => 'active',
+        'active_flag' => 1,
+    ]);
+
+    return $session;
+}
+
+/** @param list<string> $arms */
+function makeClass(string $name = 'JSS 1', array $arms = ['A', 'B']): \App\Domain\Academics\Models\SchoolClass
+{
+    $class = \App\Domain\Academics\Models\SchoolClass::query()->create(['name' => $name, 'sort_order' => 1, 'status' => 'active']);
+
+    foreach ($arms as $arm) {
+        \App\Domain\Academics\Models\ClassArm::query()->create(['class_id' => $class->id, 'name' => $arm]);
+    }
+
+    return $class->load('arms');
+}
+
+function makeSubject(string $name = 'Mathematics'): \App\Domain\Academics\Models\Subject
+{
+    return \App\Domain\Academics\Models\Subject::query()->create(['name' => $name, 'status' => 'active']);
+}
+
+/** @param array<string, mixed> $attributes */
+function makeStudent(array $attributes = []): \App\Domain\School\Models\Student
+{
+    static $n = 0;
+    $n++;
+
+    return app(\App\Domain\School\Actions\ManageStudents::class)->create($attributes + [
+        'admission_no' => 'ADM/'.str_pad((string) $n, 3, '0', STR_PAD_LEFT),
+        'first_name' => 'First'.$n,
+        'last_name' => 'Last'.$n,
+    ], adminUser());
+}
+
+function enrolStudent(\App\Domain\School\Models\Student $student, \App\Domain\Academics\Models\ClassArm $arm): \App\Domain\School\Models\StudentEnrollment
+{
+    return app(\App\Domain\School\Actions\ManageEnrollments::class)->enrol($student, $arm->load('schoolClass'), adminUser());
+}
+
+function skipUnlessSchool(): void
+{
+    if (! Profile::current()->isSchool()) {
+        test()->markTestSkipped('School profile only.');
+    }
+}

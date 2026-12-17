@@ -15,3 +15,6 @@ if (config('profile.queue_via_scheduler')) {
         ->everyMinute()
         ->withoutOverlapping(5);
 }
+
+// Remove old import files and personal row data (school profile only; a no-op elsewhere).
+Schedule::command('imports:prune')->name('imports-prune')->dailyAt('02:30');

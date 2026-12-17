@@ -54,7 +54,7 @@ it('seeds permissions and roles idempotently and keeps locked roles at full acce
 });
 
 it('does not overwrite changes made to an unlocked built-in role when seeding again', function (): void {
-    $slug = collect(RoleCatalog::for(Profile::current()))->first(fn ($r) => ! $r['locked'] && $r['permissions'] === [])['slug'];
+    $slug = collect(RoleCatalog::for(Profile::current()))->first(fn ($r) => ! $r['locked'])['slug'];
     $role = Role::query()->where('scope', Profile::current()->value)->where('slug', $slug)->firstOrFail();
     $role->permissions()->sync(\App\Domain\Access\Models\Permission::query()->where('key', 'users.view')->pluck('id')->all());
 

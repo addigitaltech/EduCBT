@@ -2,6 +2,7 @@
 
 namespace App\Support\Navigation;
 
+use App\Support\Profile\Profile;
 use App\Domain\Identity\Models\User;
 
 /**
@@ -14,6 +15,20 @@ final class NavigationRegistry
     public static function for(User $user): array
     {
         $items = [new NavItem('Dashboard', 'dashboard', 'layout-dashboard')];
+
+        if (Profile::current()->isSchool()) {
+            if ($user->canAny(['students.view', 'students.view_all', 'students.manage'])) {
+                $items[] = new NavItem('Students', 'students.index', 'graduation-cap', ['students.*']);
+            }
+
+            if ($user->canAny(['staff.view', 'staff.manage'])) {
+                $items[] = new NavItem('Staff', 'staff.index', 'users', ['staff.*']);
+            }
+
+            if ($user->canAny(['academics.view', 'academics.manage'])) {
+                $items[] = new NavItem('Academics', 'academics.sessions', 'book-open', ['academics.*']);
+            }
+        }
 
         if ($user->can('system.health.view')) {
             $items[] = new NavItem('System health', 'system.health', 'activity');

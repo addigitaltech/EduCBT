@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- PHP 8.3 or newer with the extensions: mbstring, intl, bcmath, sodium, pdo (sqlite or mysql), openssl, curl, fileinfo
+- PHP 8.3 or newer with the extensions: mbstring, intl, bcmath, sodium, gd (needed by the tests), pdo (sqlite or mysql), openssl, curl, fileinfo
 - Composer 2
 - Node 20+ and npm (only on the machine that builds the assets)
 - MariaDB 10.6+ or MySQL 8 for production (SQLite is fine for development and tests)
@@ -31,6 +31,7 @@ Edit `.env`: set `APP_URL`, the database settings and, for production, `APP_ENV=
 
 ```bash
 php artisan migrate --force
+php artisan storage:link   # lets the school logo be shown
 php artisan app:install
 ```
 

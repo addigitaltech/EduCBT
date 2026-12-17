@@ -80,6 +80,7 @@ fi
 php artisan key:generate --force --no-interaction
 mkdir -p database storage/logs storage/framework/{cache,sessions,views} bootstrap/cache
 [ -f database/database.sqlite ] || touch database/database.sqlite
+php artisan storage:link --no-interaction 2>/dev/null || true   # lets the school logo be shown
 
 # 4. Front-end --------------------------------------------------------------------
 say "Installing front-end dependencies"
