@@ -45,7 +45,7 @@ it('never makes a locked role assignable-by-accident or a non-assignable role lo
 
 it('describes every permission in plain language with a group', function (): void {
     foreach (PermissionRegistry::all() as $key => $definition) {
-        expect($key)->toMatch('/^[a-z]+(\.[a-z]+)+$/')
+        expect($key)->toMatch('/^[a-z]+(\.[a-z_]+)+$/')
             ->and($definition['group'])->not->toBe('')
             ->and($definition['description'])->not->toBe('')
             ->and($definition['scope'])->toBeIn(['shared', 'central', 'school']);

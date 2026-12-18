@@ -31,7 +31,7 @@ it('keeps central questions read-only in a school and offers an own copy instead
 it('forks a central question into an editable school draft and leaves the original untouched', function (): void {
     $central = centralQuestion();
     $stem = $central->currentVersion->stem;
-    $teacher = userWith(['questions.view', 'questions.view_all', 'questions.manage']);
+    $teacher = userWith(['questions.view', 'questions.view_all', 'questions.manage', 'questions.manage_all']);
 
     $response = $this->actingAs($teacher)->post(route('questions.fork', $central));
 

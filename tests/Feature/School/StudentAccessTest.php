@@ -91,7 +91,7 @@ it('applies the same scope to search, filters and the export', function (): void
     enrolStudent(makeStudent(['last_name' => 'Theirs']), $jss2->arms[0]);
     $teacher = teacherFor($jss1->arms[0]);
 
-    $this->actingAs($teacher)->get('/students?q=Theirs')->assertDontSee('Theirs');
+    $this->actingAs($teacher)->get('/students?q=Thei')->assertDontSee('Theirs');
     $this->get('/students?class_id='.$jss2->id)->assertDontSee('Theirs');
 
     $csv = $this->get('/students/export')->assertOk()->streamedContent();

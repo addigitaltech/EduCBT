@@ -2,11 +2,9 @@
 
 namespace App\Http\Controllers\School;
 
-use App\Domain\Academics\Actions\ApplyClassPreset;
-use App\Domain\Academics\Actions\ManageClasses;
-use App\Domain\Academics\Actions\ManageSessions;
+use App\Domain\Academics\Actions\AddSetupClasses;
 use App\Domain\Academics\Actions\ManageSubjects;
-use App\Domain\Academics\Actions\ManageTerms;
+use App\Domain\Academics\Actions\SetupAcademicStructure;
 use App\Domain\Academics\AcademicPresets;
 use App\Domain\Academics\Models\AcademicSession;
 use App\Domain\Academics\Models\SchoolClass;
@@ -22,7 +20,6 @@ use App\Http\Requests\School\SetupClassesRequest;
 use App\Http\Requests\School\SetupSubjectsRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -64,13 +61,9 @@ class SetupController extends Controller
         return redirect()->route('setup.index')->with('status', 'School profile saved.');
     }
 
-    public function saveAcademic(
-        SetupAcademicRequest $request,
-        ManageSessions $sessions,
-        ManageTerms $terms,
-    ): RedirectResponse {
+    public function saveAcademic(SetupAcademicRequest $request, SetupAcademicStructure $setup): RedirectResponse
+    {
         $data = $request->validated();
-        $actor = $request->user();
 
         $termRows = collect($data['terms'])
             ->filter(fn (array $row) => ($row['name'] ?? '') !== '' || ($row['starts_on'] ?? '') !== '' || ($row['ends_on'] ?? '') !== '')
@@ -90,68 +83,19 @@ class SetupController extends Controller
             throw ValidationException::withMessages(['current_term' => 'Choose one of the terms you entered.']);
         }
 
-        DB::transaction(function () use ($data, $termRows, $sessions, $terms, $actor): void {
-            $session = $sessions->save(null, [
-                'name' => $data['session_name'],
-                'starts_on' => $data['session_starts_on'],
-                'ends_on' => $data['session_ends_on'],
-            ], $actor);
-
-            $created = [];
-            foreach ($termRows as $row) {
-                $created[] = $terms->create($session, ['name' => $row['name'], 'starts_on' => $row['starts_on'], 'ends_on' => $row['ends_on']], $actor);
-            }
-
-            $sessions->activate($session, $actor);
-            $terms->activate($created[(int) $data['current_term'] - 1], $actor);
-        });
+        $setup->handle($data, $termRows->all(), $request->user());
 
         return redirect()->route('setup.index')->with('status', 'Academic structure saved.');
     }
 
-    public function saveClasses(
-        SetupClassesRequest $request,
-        ApplyClassPreset $preset,
-        ManageClasses $classes,
-    ): RedirectResponse {
+    public function saveClasses(SetupClassesRequest $request, AddSetupClasses $setup): RedirectResponse
+    {
         $data = $request->validated();
-        $actor = $request->user();
-        $added = 0;
 
         $armNames = collect(preg_split('/[,\n]+/', (string) ($data['arm_names'] ?? '')) ?: [])
-            ->map(fn ($a) => trim($a))->filter()->unique()->values();
+            ->map(fn ($a) => trim($a))->filter()->unique()->values()->all();
 
-        DB::transaction(function () use ($data, $preset, $classes, $actor, $armNames, &$added): void {
-            $before = SchoolClass::query()->pluck('id')->all();
-
-            if (($data['preset'] ?? '') !== '') {
-                $added += $preset->handle($data['preset'], $actor);
-            }
-
-            $names = collect(preg_split('/\n+/', (string) ($data['class_names'] ?? '')) ?: [])->map(fn ($n) => trim($n))->filter();
-            foreach ($names as $name) {
-                if (! SchoolClass::query()->whereRaw('lower(name) = ?', [mb_strtolower($name)])->exists()) {
-                    $classes->saveClass(null, ['name' => $name], $actor);
-                    $added++;
-                }
-            }
-
-            // Use the arm names the school chose for the classes created just now.
-            if ($armNames->isNotEmpty()) {
-                foreach (SchoolClass::query()->whereNotIn('id', $before)->get() as $class) {
-                    foreach ($armNames as $armName) {
-                        if (! $class->arms()->where('name', $armName)->exists()) {
-                            $classes->addArm($class, $armName, $actor);
-                        }
-                    }
-
-                    $default = $class->arms()->where('name', ManageClasses::DEFAULT_ARM)->first();
-                    if ($default !== null && ! $armNames->contains(ManageClasses::DEFAULT_ARM)) {
-                        $classes->removeArm($default, $actor);
-                    }
-                }
-            }
-        });
+        $added = $setup->handle($data, $armNames, $request->user());
 
         if ($added === 0 && ! SchoolClass::query()->exists()) {
             throw ValidationException::withMessages(['class_names' => 'Choose a class structure or type at least one class name.']);

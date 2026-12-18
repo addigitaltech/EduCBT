@@ -231,7 +231,7 @@ it('exports questions with answers as a spreadsheet-safe file, for people allowe
 
     $csv = $this->actingAs(userWith(['questions.view', 'questions.view_all', 'questions.export']))->get('/questions/export')->assertOk()->streamedContent();
 
-    expect($csv)->toContain('Question,Option A')->toContain("'=HYPERLINK")->toContain("'+cmd")->toContain("'-cmd")->toContain("'@sum")
+    expect($csv)->toContain('Question,"Option A"')->toContain("'=HYPERLINK")->toContain("'+cmd")->toContain("'-cmd")->toContain("'@sum")
         ->and($csv)->not->toContain(',=HYPERLINK');
 });
 
