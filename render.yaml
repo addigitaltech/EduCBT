@@ -1,0 +1,56 @@
+# Render Blueprint: EduCBT CENTRAL platform, STAGING only.
+# Database: Neon (PostgreSQL), created separately. Secrets are entered in the Render
+# dashboard (sync: false) and are never stored in this repository.
+services:
+  - type: web
+    name: educbt-central-staging
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: frankfurt
+    autoDeploy: false
+    healthCheckPath: /up
+    envVars:
+      - key: APP_PROFILE
+        value: central
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_NAME
+        value: EduCBT
+      - key: APP_DISPLAY_TIMEZONE
+        value: Africa/Lagos
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_SSLMODE
+        value: require
+      - key: SESSION_DRIVER
+        value: database
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: CACHE_STORE
+        value: database
+      - key: QUEUE_CONNECTION
+        value: database
+      - key: QUEUE_VIA_SCHEDULER
+        value: "true"
+      - key: MAIL_MAILER
+        value: log
+      - key: TRUSTED_PROXIES
+        value: "*"
+      # --- Secrets and per-environment values: set these in the Render dashboard ---
+      - key: APP_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: DB_URL
+        sync: false
+      - key: STAGING_ADMIN_LOGIN
+        sync: false
+      - key: STAGING_ADMIN_PASSWORD
+        sync: false

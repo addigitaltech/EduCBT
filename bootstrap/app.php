@@ -17,6 +17,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Behind a load balancer (for example Render) the app must trust the forwarded
+        // https headers. Off unless TRUSTED_PROXIES is set ("*" or a comma-separated list).
+        $trusted = env('TRUSTED_PROXIES');
+        if (is_string($trusted) && $trusted !== '') {
+            $middleware->trustProxies(at: $trusted === '*' ? '*' : array_map('trim', explode(',', $trusted)));
+        }
+
         $middleware->web(append: [
             AssignRequestId::class,
             SecurityHeaders::class,

@@ -77,6 +77,63 @@ jobs:
       - name: Run the test suite against the real database
         run: ./vendor/bin/pest --testsuite=Feature
 
+  postgres:
+    name: Migrations and tests (postgres:16, ${{ matrix.profile }}) - staging check, not blocking
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [central, school]
+    services:
+      db:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: secret
+          POSTGRES_DB: educbt_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      APP_PROFILE: ${{ matrix.profile }}
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: educbt_test
+      DB_USERNAME: postgres
+      DB_PASSWORD: secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, intl, bcmath, sodium, gd, pdo_pgsql
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the application skeleton and install dependencies
+        run: bash scripts/bootstrap.sh --ci --no-build --no-tests
+      - name: Run the test suite against PostgreSQL
+        run: ./vendor/bin/pest --testsuite=Feature
+
+  docker:
+    name: Staging image builds (Dockerfile) - not blocking
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+
   quality:
     name: Style and static analysis (not blocking in Phase 1)
     runs-on: ubuntu-latest
