@@ -74,7 +74,7 @@ it('rejects incomplete or impossible academic structures without saving anything
     $this->post('/setup/academic', $base + ['terms' => [['name' => '', 'starts_on' => '', 'ends_on' => '']]])->assertSessionHasErrors('terms');
     $this->post('/setup/academic', $base + ['terms' => [['name' => 'First', 'starts_on' => '2026-12-15', 'ends_on' => '2026-09-01']]])->assertSessionHasErrors('terms');
     $this->post('/setup/academic', $base + ['terms' => [['name' => 'Early', 'starts_on' => '2026-01-01', 'ends_on' => '2026-02-01']]])->assertSessionHasErrors('starts_on');
-    $this->post('/setup/academic', $base + ['current_term' => 3, 'terms' => [['name' => 'First', 'starts_on' => '2026-09-01', 'ends_on' => '2026-12-15']]])->assertSessionHasErrors('current_term');
+    $this->post('/setup/academic', array_replace($base, ['current_term' => 3, 'terms' => [['name' => 'First', 'starts_on' => '2026-09-01', 'ends_on' => '2026-12-15']]]))->assertSessionHasErrors('current_term');
 
     expect(AcademicSession::query()->count())->toBe(0)->and(Term::query()->count())->toBe(0);
 });
