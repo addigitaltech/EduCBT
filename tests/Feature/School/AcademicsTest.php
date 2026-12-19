@@ -40,20 +40,24 @@ it('makes a session current and closes the previous current session and its term
 it('never lets two sessions, two terms or two current enrolments be current at once', function (): void {
     $session = activeSession();
 
-    expect(fn () => AcademicSession::query()->create(['name' => 'Other', 'starts_on' => '2027-09-01', 'ends_on' => '2028-07-31', 'status' => 'active', 'active_flag' => 1]))
+    // Each deliberate violation runs in its own savepoint, so PostgreSQL (which aborts the whole
+    // transaction after an error) can carry on with the next check.
+    $violation = fn (callable $insert) => fn () => \Illuminate\Support\Facades\DB::transaction($insert);
+
+    expect($violation(fn () => AcademicSession::query()->create(['name' => 'Other', 'starts_on' => '2027-09-01', 'ends_on' => '2028-07-31', 'status' => 'active', 'active_flag' => 1])))
         ->toThrow(QueryException::class);
 
-    expect(fn () => Term::query()->create(['session_id' => $session->id, 'name' => 'Second', 'sequence' => 2, 'starts_on' => '2027-01-05', 'ends_on' => '2027-04-01', 'status' => 'active', 'active_flag' => 1]))
+    expect($violation(fn () => Term::query()->create(['session_id' => $session->id, 'name' => 'Second', 'sequence' => 2, 'starts_on' => '2027-01-05', 'ends_on' => '2027-04-01', 'status' => 'active', 'active_flag' => 1])))
         ->toThrow(QueryException::class);
 
     $student = makeStudent();
     $arm = makeClass()->arms->first();
     enrolStudent($student, $arm);
 
-    expect(fn () => \App\Domain\School\Models\StudentEnrollment::query()->create([
+    expect($violation(fn () => \App\Domain\School\Models\StudentEnrollment::query()->create([
         'student_id' => $student->id, 'session_id' => $session->id, 'class_id' => $arm->class_id, 'arm_id' => $arm->id,
         'enrolled_on' => '2026-10-01', 'status' => 'current', 'current_flag' => 1,
-    ]))->toThrow(QueryException::class);
+    ])))->toThrow(QueryException::class);
 });
 
 it('does not reopen a closed session or activate a current one again', function (): void {
