@@ -199,14 +199,14 @@ it('issues sign-in details for a whole class, only for students who have none', 
     $this->actingAs($admin)->post(route('students.credentials', $a)); // $a already has details
 
     $response = $this->post('/students/credentials', ['class_id' => $class->id, 'scope' => 'pending_only']);
-    $response->assertOk()->assertSee('B/2')->assertDontSee('B/1');
+    $response->assertOk()->assertSee('b/2')->assertDontSee('b/1');
 
     // Nothing is left to issue.
     $this->post('/students/credentials', ['class_id' => $class->id, 'scope' => 'pending_only'])->assertSessionHasErrors('class_id');
 
     // Replacing everyone needs an explicit confirmation.
     $this->post('/students/credentials', ['class_id' => $class->id, 'scope' => 'all'])->assertSessionHasErrors('confirm_reset');
-    $this->post('/students/credentials', ['class_id' => $class->id, 'scope' => 'all', 'confirm_reset' => 1])->assertOk()->assertSee('B/1')->assertSee('B/2');
+    $this->post('/students/credentials', ['class_id' => $class->id, 'scope' => 'all', 'confirm_reset' => 1])->assertOk()->assertSee('b/1')->assertSee('b/2');
 });
 
 it('lets a student change their own password with the shorter student rule', function (): void {
