@@ -19,6 +19,8 @@ services:
         value: "false"
       - key: APP_NAME
         value: EduCBT
+      - key: AUTH_MODEL
+        value: App\Domain\Identity\Models\User
       - key: APP_DISPLAY_TIMEZONE
         value: Africa/Lagos
       - key: LOG_CHANNEL
