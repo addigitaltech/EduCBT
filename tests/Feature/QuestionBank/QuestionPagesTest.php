@@ -5,7 +5,8 @@ use App\Domain\QuestionBank\Actions\ManageTopics;
 use App\Domain\QuestionBank\Actions\QuestionWorkflow;
 use App\Domain\QuestionBank\Models\Question;
 use App\Domain\QuestionBank\Models\QuestionMedia;
-use App\Domain\QuestionBank\Models\QuestionTopic;
+use App\Domain\QuestionBank\Models\ExaminationCategory;
+use App\Domain\QuestionBank\Models\Topic;
 use App\Domain\School\Actions\ManageStaff;
 use App\Support\Profile\Profile;
 use Illuminate\Http\UploadedFile;
@@ -34,8 +35,10 @@ function formPayload(array $override = []): array
 {
     return $override + [
         'subject_id' => questionSubject()->id,
+        'question_type' => 'objective',
         'difficulty' => 'medium',
-        'rights_status' => 'owned',
+        'max_marks' => 1,
+        'rights_status' => 'own_work',
         'stem' => 'What is $2 + 2$?',
         'options' => ['3', '4', '5', ''],
         'correct' => 'B',
@@ -70,13 +73,15 @@ it('lets people who hold the permission reach the pages', function (): void {
     $this->actingAs(userWith(['topics.manage']))->post('/questions/topics', [])->assertSessionHasErrors();
 });
 
-it('guards the review and archive steps with their own permissions', function (): void {
+it('guards the review and retire steps with their own permissions', function (): void {
     $question = approvedQuestion();
     $writer = userWith(['questions.view', 'questions.view_all', 'questions.manage']);
 
-    $this->actingAs($writer)->post(route('questions.approve', $question))->assertForbidden();
+    $this->actingAs($writer)->post(route('questions.start_review', $question))->assertForbidden();
+    $this->post(route('questions.approve', $question))->assertForbidden();
+    $this->post(route('questions.reject', $question), ['note' => 'x'])->assertForbidden();
     $this->post(route('questions.changes', $question), ['note' => 'x'])->assertForbidden();
-    $this->actingAs(userWith(['questions.view', 'questions.view_all']))->post(route('questions.archive', $question))->assertForbidden();
+    $this->actingAs(userWith(['questions.view', 'questions.view_all']))->post(route('questions.retire', $question))->assertForbidden();
 });
 
 it('saves a question from the form and shows it with its text escaped', function (): void {
@@ -87,7 +92,7 @@ it('saves a question from the form and shows it with its text escaped', function
     $question = Question::query()->firstOrFail();
     $page = $this->get(route('questions.show', $question))->assertOk();
     $page->assertDontSee('<script>alert(1)</script>', false)->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false);
-    expect($question->currentVersion->options()->count())->toBe(3);
+    expect(currentVersion($question)->options)->toHaveCount(3);
 });
 
 it('shows the rule that was broken and keeps what was typed', function (): void {
@@ -125,9 +130,10 @@ it('edits a question from the form and refuses it while it is waiting for review
     $this->actingAs($admin);
 
     $this->put(route('questions.update', $question), formPayload(['stem' => 'Edited stem']))->assertRedirect(route('questions.show', $question));
-    expect($question->refresh()->currentVersion->stem)->toBe('Edited stem');
+    expect(currentVersion($question)->stem)->toBe('<p>Edited stem</p>');
 
     $this->post(route('questions.submit', $question))->assertRedirect();
+    expect($question->refresh()->status)->toBe('submitted');
     $this->put(route('questions.update', $question), formPayload(['stem' => 'Too late']))->assertForbidden();
     $this->get(route('questions.edit', $question))->assertRedirect(route('questions.show', $question));
 });
@@ -142,7 +148,7 @@ it('lets a person change only their own questions unless they may change all', f
 
     $all = userWith(['questions.view', 'questions.view_all', 'questions.manage', 'questions.manage_all']);
     $this->actingAs($all)->put(route('questions.update', $theirs), formPayload(['stem' => 'Edited by manager']))->assertRedirect();
-    expect($theirs->refresh()->currentVersion->stem)->toBe('Edited by manager');
+    expect(currentVersion($theirs)->stem)->toBe('<p>Edited by manager</p>');
 });
 
 it('runs the review steps from the screen', function (): void {
@@ -151,23 +157,55 @@ it('runs the review steps from the screen', function (): void {
     $reviewer = userWith(['questions.view', 'questions.view_all', 'questions.review']);
 
     $this->actingAs($author)->post(route('questions.submit', $question))->assertRedirect();
-    $this->actingAs($reviewer)->post(route('questions.changes', $question), ['note' => ''])->assertSessionHasErrors('note');
+    $this->actingAs($reviewer)->post(route('questions.start_review', $question))->assertRedirect();
+    $this->post(route('questions.changes', $question), ['note' => ''])->assertSessionHasErrors('note');
     $this->post(route('questions.changes', $question), ['note' => 'Please fix option B'])->assertRedirect();
-    expect($question->refresh()->status)->toBe('changes_requested');
+    expect($question->refresh()->status)->toBe('correction_requested');
 
-    $this->actingAs($author)->post(route('questions.submit', $question));
-    $this->actingAs($reviewer)->post(route('questions.approve', $question))->assertRedirect();
-    expect($question->refresh()->status)->toBe('approved');
+    $this->actingAs($author)->put(route('questions.update', $question), formPayload(['stem' => 'Fixed wording']))->assertRedirect();
+    $this->post(route('questions.submit', $question))->assertRedirect();
+    $this->actingAs($reviewer)->post(route('questions.start_review', $question))->assertRedirect();
+    $this->post(route('questions.approve', $question))->assertRedirect();
+    expect($question->refresh()->status)->toBe('approved')->and($question->published_version_no)->toBe(2);
+
+    $this->actingAs($author)->post(route('questions.retire', $question))->assertRedirect();
+    expect($question->refresh()->status)->toBe('retired');
+});
+
+it('rejects a question from the screen, with a reason', function (): void {
+    $question = inReviewQuestion();
+    $reviewer = userWith(['questions.view', 'questions.view_all', 'questions.review']);
+
+    $this->actingAs($reviewer)->post(route('questions.reject', $question), ['note' => ''])->assertSessionHasErrors('note');
+    $this->post(route('questions.reject', $question), ['note' => 'Wrong level'])->assertRedirect();
+
+    expect($question->refresh()->status)->toBe('rejected');
+});
+
+it('deletes a never-submitted draft from the screen', function (): void {
+    $admin = adminUser();
+    $draft = makeQuestion(['stem' => 'To be deleted'], $admin);
+
+    $this->actingAs($admin)->delete(route('questions.discard', $draft))->assertRedirect(route('questions.index'));
+
+    expect(Question::query()->whereKey($draft->id)->exists())->toBeFalse();
 });
 
 it('shows the approval controls only to reviewers, and tells authors why they cannot approve their own', function (): void {
     $author = userWith(['questions.view', 'questions.view_all', 'questions.manage', 'questions.review']);
-    $question = makeQuestion([], $author);
-    app(QuestionWorkflow::class)->submit($question, $author);
+    $question = inReviewQuestion([], $author);
 
     $this->actingAs($author)->get(route('questions.show', $question))->assertOk()->assertSee('someone else must approve it')->assertDontSee('Approve this version');
     $this->actingAs(adminUser())->get(route('questions.show', $question))->assertSee('Approve this version');
     $this->actingAs(userWith(['questions.view', 'questions.view_all']))->get(route('questions.show', $question))->assertDontSee('Approve this version');
+});
+
+it('shows the frozen fingerprint and the history on the question page', function (): void {
+    $question = inReviewQuestion();
+
+    $hash = currentVersion($question)->content_hash;
+    $this->actingAs(adminUser())->get(route('questions.show', $question))->assertOk()
+        ->assertSee(substr($hash, 0, 12))->assertSee('Submitted for review')->assertSee('Review started')->assertSee('frozen');
 });
 
 it('shows a teacher their own questions and approved questions in their subjects only', function (): void {
@@ -248,15 +286,15 @@ it('limits an export to what the person may see', function (): void {
     expect($csv)->toContain('Visible maths item')->not->toContain('Hidden english item');
 });
 
-it('manages categories and topics, two levels deep, without duplicates', function (): void {
+it('manages topics and subtopics, two levels deep, without duplicates', function (): void {
     $subject = questionSubject();
     $this->actingAs(adminUser());
 
     $this->post('/questions/topics', ['subject_id' => $subject->id, 'name' => 'Algebra'])->assertRedirect();
-    $category = QuestionTopic::query()->firstOrFail();
+    $category = Topic::query()->firstOrFail();
 
     $this->post('/questions/topics', ['subject_id' => $subject->id, 'parent_id' => $category->id, 'name' => 'Quadratic equations'])->assertRedirect();
-    $topic = QuestionTopic::query()->where('parent_id', $category->id)->firstOrFail();
+    $topic = Topic::query()->where('parent_id', $category->id)->firstOrFail();
 
     $this->post('/questions/topics', ['subject_id' => $subject->id, 'name' => 'algebra'])->assertSessionHasErrors('topic');
     $this->post('/questions/topics', ['subject_id' => $subject->id, 'parent_id' => $topic->id, 'name' => 'Too deep'])->assertSessionHasErrors('topic');
@@ -270,7 +308,7 @@ it('manages categories and topics, two levels deep, without duplicates', functio
     $this->get('/questions/topics')->assertOk()->assertSee('Algebra');
 });
 
-it('filters the list by a category and the topics inside it', function (): void {
+it('filters the list by a topic and the subtopics inside it', function (): void {
     $subject = questionSubject();
     $manage = app(ManageTopics::class);
     $category = $manage->save(null, ['subject_id' => $subject->id, 'name' => 'Algebra'], adminUser());
@@ -279,6 +317,37 @@ it('filters the list by a category and the topics inside it', function (): void 
     makeQuestion(['stem' => 'No topic at all']);
 
     $this->actingAs(adminUser())->get('/questions?topic_id='.$category->id)->assertSee('In a topic')->assertDontSee('No topic at all');
+});
+
+it('manages examination categories as data, without duplicates', function (): void {
+    $this->actingAs(adminUser());
+
+    $this->post('/questions/categories', ['name' => 'WAEC', 'code' => 'waec'])->assertRedirect();
+    $category = ExaminationCategory::query()->firstOrFail();
+    expect($category->code)->toBe('WAEC')->and($category->status)->toBe('active');
+
+    $this->post('/questions/categories', ['name' => 'waec'])->assertSessionHasErrors('topic');
+    $this->post('/questions/categories', ['name' => 'Other', 'code' => 'WAEC'])->assertSessionHasErrors('topic');
+
+    $this->put(route('categories.update', $category), ['name' => 'WAEC (SSCE)', 'code' => 'WAEC'])->assertRedirect();
+    $this->post(route('categories.status', $category), ['status' => 'archived'])->assertRedirect();
+    expect($category->refresh()->name)->toBe('WAEC (SSCE)')->and($category->status)->toBe('archived');
+
+    $this->actingAs(userWith(['questions.view']))->post('/questions/categories', ['name' => 'NECO'])->assertForbidden();
+    $this->get('/questions/topics')->assertOk()->assertSee('WAEC (SSCE)');
+});
+
+it('saves examination mappings and a theory question from the form', function (): void {
+    $waec = ExaminationCategory::query()->create(['name' => 'WAEC']);
+    $this->actingAs(adminUser());
+
+    $this->post('/questions', formPayload(['mappings' => [['category_id' => $waec->id, 'exam_year' => 2019, 'paper_reference' => 'Q14']]]))->assertRedirect();
+    $this->post('/questions', formPayload(['stem' => 'Explain osmosis.', 'question_type' => 'theory', 'options' => ['', '', '', ''], 'correct' => '', 'expected_answer' => 'Movement of water.', 'max_marks' => 5]))->assertRedirect();
+
+    expect(Question::query()->count())->toBe(2)->and(Question::query()->where('question_type', 'theory')->exists())->toBeTrue()
+        ->and(Question::query()->first()->mappings)->toHaveCount(1);
+    $this->get('/questions?type=theory')->assertSee('Explain osmosis')->assertDontSee('What is');
+    $this->get('/questions?category_id='.$waec->id)->assertSee('What is')->assertDontSee('Explain osmosis');
 });
 
 it('offers a subject and level screen in the central profile only', function (): void {

@@ -32,7 +32,6 @@ class QuestionRequest extends FormRequest
         return [
             'subject_id.in' => 'You can only write questions for the subjects you teach.',
             'stem.required' => 'The question text is required.',
-            'correct.required' => 'Choose which option is correct.',
             'stem_images.*.mimes' => 'Pictures must be PNG, JPEG or WebP images.',
             'stem_images.*.max' => 'Each picture must be smaller than 2 MB.',
             'option_images.*.mimes' => 'Pictures must be PNG, JPEG or WebP images.',
@@ -54,19 +53,29 @@ class QuestionRequest extends FormRequest
 
         return [
             'subject_id' => $subject,
-            'topic_id' => ['nullable', 'integer', 'exists:question_topics,id'],
+            'topic_id' => ['nullable', 'integer', 'exists:topics,id'],
             'education_level_id' => ['nullable', 'integer', 'exists:education_levels,id'],
+            'question_type' => ['required', Rule::in(array_keys(Question::TYPES))],
             'difficulty' => ['required', Rule::in(array_keys(Question::DIFFICULTIES))],
+            'max_marks' => ['nullable', 'numeric', 'gt:0', 'max:1000'],
             'rights_status' => ['required', Rule::in(array_keys(Question::RIGHTS))],
+            'rights_notes' => ['nullable', 'string', 'max:2000'],
             'source_type' => ['nullable', Rule::in(array_keys(Question::SOURCE_TYPES))],
-            'source_reference' => ['nullable', 'string', 'max:255'],
+            'source_citation' => ['nullable', 'string', 'max:255'],
             'source_year' => ['nullable', 'integer', 'between:1900,2100'],
-            'author_name' => ['nullable', 'string', 'max:120'],
+            'contributor_name' => ['nullable', 'string', 'max:160'],
             'stem' => ['required', 'string', 'max:5000'],
-            'explanation' => ['nullable', 'string', 'max:3000'],
-            'options' => ['required', 'array', 'max:'.Question::MAX_OPTIONS],
+            'options' => ['nullable', 'array', 'max:'.Question::MAX_OPTIONS],
             'options.*' => ['nullable', 'string', 'max:1000'],
-            'correct' => ['required', 'string', 'size:1', 'regex:/^[A-Fa-f]$/'],
+            'correct' => ['nullable', 'string', 'size:1', 'regex:/^[A-Fa-f]$/', 'required_if:question_type,objective'],
+            'expected_answer' => ['nullable', 'string', 'max:5000'],
+            'explanation' => ['nullable', 'string', 'max:3000'],
+            'marking_guide' => ['nullable', 'string', 'max:3000'],
+            'change_note' => ['nullable', 'string', 'max:255'],
+            'mappings' => ['nullable', 'array', 'max:6'],
+            'mappings.*.category_id' => ['nullable', 'integer', 'exists:examination_categories,id'],
+            'mappings.*.exam_year' => ['nullable', 'integer', 'between:1900,2100'],
+            'mappings.*.paper_reference' => ['nullable', 'string', 'max:80'],
             'stem_images' => ['nullable', 'array', 'max:'.QuestionMediaStore::MAX_STEM_IMAGES],
             'stem_images.*' => $image,
             'stem_alt' => ['nullable', 'array'],
@@ -84,25 +93,26 @@ class QuestionRequest extends FormRequest
     public function content(): array
     {
         return $this->safe()->only([
-            'subject_id', 'topic_id', 'education_level_id', 'difficulty', 'rights_status', 'source_type',
-            'source_reference', 'source_year', 'author_name', 'stem', 'explanation', 'options', 'correct',
+            'subject_id', 'topic_id', 'education_level_id', 'question_type', 'difficulty', 'max_marks', 'rights_status', 'rights_notes',
+            'source_type', 'source_citation', 'source_year', 'contributor_name', 'stem', 'options', 'correct', 'expected_answer',
+            'explanation', 'marking_guide', 'change_note', 'mappings',
         ]);
     }
 
-    /** @return list<array{slot: string, file: \Illuminate\Http\UploadedFile, alt: ?string}> */
+    /** @return list<array{role: string, position: ?int, file: \Illuminate\Http\UploadedFile, alt: ?string}> */
     public function uploads(): array
     {
         $uploads = [];
 
         foreach ((array) $this->file('stem_images', []) as $i => $file) {
             if ($file !== null) {
-                $uploads[] = ['slot' => 'stem', 'file' => $file, 'alt' => $this->input('stem_alt.'.$i)];
+                $uploads[] = ['role' => 'stem', 'position' => null, 'file' => $file, 'alt' => $this->input('stem_alt.'.$i)];
             }
         }
 
         foreach ((array) $this->file('option_images', []) as $i => $file) {
             if ($file !== null && is_numeric($i) && (int) $i >= 0 && (int) $i < Question::MAX_OPTIONS) {
-                $uploads[] = ['slot' => 'option:'.chr(65 + (int) $i), 'file' => $file, 'alt' => $this->input('option_alt.'.$i)];
+                $uploads[] = ['role' => 'option', 'position' => (int) $i + 1, 'file' => $file, 'alt' => $this->input('option_alt.'.$i)];
             }
         }
 

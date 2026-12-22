@@ -5,16 +5,19 @@ namespace App\Domain\QuestionBank\Actions;
 use App\Domain\Audit\AuditLogger;
 use App\Domain\Identity\Models\User;
 use App\Domain\QuestionBank\Models\Question;
-use App\Domain\QuestionBank\Models\QuestionAnswerKey;
+use App\Domain\QuestionBank\Models\QuestionAnswer;
+use App\Domain\QuestionBank\Models\QuestionExaminationMapping;
+use App\Domain\QuestionBank\Models\QuestionExplanation;
 use App\Domain\QuestionBank\Models\QuestionOption;
 use App\Domain\QuestionBank\Models\QuestionVersion;
 use App\Domain\QuestionBank\Support\QuestionRuleViolation;
 use App\Support\Profile\Profile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
- * "Edit" on a central question in a school: the central question is left exactly as it is
- * and the school gets its own editable copy, as a new draft that remembers where it came from.
+ * "Edit" on a locked central question in a school: the central question is left exactly as it is
+ * and the school gets its own editable copy (new UUIDs), as a new draft that remembers its source.
  */
 final class ForkQuestion
 {
@@ -22,11 +25,11 @@ final class ForkQuestion
 
     public function fork(Question $source, User $actor): Question
     {
-        if (! Profile::current()->isSchool() || ! $source->isCentralOrigin()) {
-            throw new QuestionRuleViolation('Only questions that came from the central bank can be copied this way.');
+        if (! Profile::current()->isSchool() || ! $source->is_locked) {
+            throw new QuestionRuleViolation('Only locked questions that came from the central bank can be copied this way.');
         }
 
-        if ($source->approved_version_id === null) {
+        if ($source->published_version_no === null) {
             throw new QuestionRuleViolation('This question has no approved version to copy.');
         }
 
@@ -34,7 +37,7 @@ final class ForkQuestion
         $existing = Question::query()
             ->where('forked_from_uuid', $source->uuid)
             ->where('created_by', $actor->id)
-            ->where('status', '!=', Question::ARCHIVED)
+            ->where('status', '!=', Question::RETIRED)
             ->first();
 
         if ($existing !== null) {
@@ -42,58 +45,87 @@ final class ForkQuestion
         }
 
         return DB::transaction(function () use ($source, $actor): Question {
-            $from = QuestionVersion::query()->with(['options', 'answerKey', 'media'])->findOrFail($source->approved_version_id);
+            $from = QuestionVersion::query()->with(['options', 'answer', 'explanation', 'media'])
+                ->where('question_id', $source->id)->where('version_no', $source->published_version_no)->firstOrFail();
 
             $copy = Question::query()->create([
                 'origin' => Question::ORIGIN_LOCAL,
                 'forked_from_uuid' => $source->uuid,
+                'forked_from_version_no' => $source->published_version_no,
                 'subject_id' => $source->subject_id,
                 'topic_id' => $source->topic_id,
                 'education_level_id' => $source->education_level_id,
                 'question_type' => $source->question_type,
                 'difficulty' => $source->difficulty,
                 'status' => Question::DRAFT,
-                'rights_status' => $source->rights_status,
+                'current_version_no' => 1,
                 'source_type' => $source->source_type,
-                'source_reference' => $source->source_reference,
+                'source_citation' => $source->source_citation,
                 'source_year' => $source->source_year,
-                'author_name' => $source->author_name,
+                'contributor_name' => $source->contributor_name,
+                'rights_status' => $source->rights_status,
+                'rights_notes' => $source->rights_notes,
+                'is_locked' => false,
                 'created_by' => $actor->id,
             ]);
 
             $version = QuestionVersion::query()->create([
                 'question_id' => $copy->id,
-                'version_number' => 1,
+                'version_no' => 1,
                 'stem' => $from->stem,
-                'stem_hash' => $from->stem_hash,
-                'explanation' => $from->explanation,
+                'content_format' => $from->content_format,
+                'max_marks' => $from->max_marks,
+                'status' => QuestionVersion::DRAFT,
+                'change_note' => 'Copied from the central bank',
                 'created_by' => $actor->id,
             ]);
 
+            $map = [];
             $newCorrect = null;
 
             foreach ($from->options as $option) {
                 $new = QuestionOption::query()->create([
-                    'version_id' => $version->id,
-                    'label' => $option->label,
-                    'body' => $option->body,
-                    'sort_order' => $option->sort_order,
+                    'uuid' => (string) Str::uuid(), 'version_id' => $version->id, 'position' => $option->position,
+                    'content' => $option->content, 'content_format' => $option->content_format,
                 ]);
+                $map[$option->id] = $new->id;
 
-                if ($from->answerKey?->option_id === $option->id) {
+                if ($from->answer?->option_id === $option->id) {
                     $newCorrect = $new->id;
                 }
             }
 
-            QuestionAnswerKey::query()->create(['version_id' => $version->id, 'option_id' => $newCorrect]);
+            QuestionAnswer::query()->create([
+                'version_id' => $version->id,
+                'option_id' => $newCorrect,
+                'expected_answer' => $from->answer?->expected_answer,
+                'rubric_json' => $from->answer?->rubric_json,
+                'alternatives_json' => $from->answer?->alternatives_json,
+            ]);
 
-            foreach ($from->media as $media) {
-                $this->media->copy($media, $version);
+            if ($from->explanation !== null) {
+                QuestionExplanation::query()->create([
+                    'version_id' => $version->id,
+                    'explanation' => $from->explanation->explanation,
+                    'marking_guide' => $from->explanation->marking_guide,
+                    'content_format' => $from->explanation->content_format,
+                ]);
             }
 
-            $copy->forceFill(['current_version_id' => $version->id])->save();
+            foreach ($from->media as $media) {
+                $this->media->copy($media, $version, $media->option_id === null ? null : ($map[$media->option_id] ?? null));
+            }
 
-            $this->audit->record('question.forked', 'question', $copy->uuid, null, ['forked_from' => $source->uuid], $actor);
+            foreach (QuestionExaminationMapping::query()->where('question_id', $source->id)->get() as $mapping) {
+                QuestionExaminationMapping::query()->create([
+                    'question_id' => $copy->id, 'category_id' => $mapping->category_id,
+                    'exam_year' => $mapping->exam_year, 'paper_reference' => $mapping->paper_reference,
+                ]);
+            }
+
+            $this->audit->record('question.forked', 'question', $copy->uuid, null, [
+                'forked_from' => $source->uuid, 'forked_from_version_no' => $source->published_version_no,
+            ], $actor);
 
             return $copy->refresh();
         });

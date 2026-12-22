@@ -140,7 +140,7 @@ function skipUnlessSchool(): void
 
 /*
 |--------------------------------------------------------------------------
-| Question-bank helpers (Phase 3, both profiles)
+| Question-bank helpers (Phase 3b, both profiles)
 |--------------------------------------------------------------------------
 */
 
@@ -161,8 +161,10 @@ function questionData(array $overrides = []): array
 {
     return $overrides + [
         'subject_id' => questionSubject()->id,
+        'question_type' => 'objective',
         'difficulty' => 'medium',
-        'rights_status' => 'owned',
+        'rights_status' => 'own_work',
+        'max_marks' => 1,
         'stem' => 'What is $2 + 2$?',
         'options' => ['3', '4', '5', '6'],
         'correct' => 'B',
@@ -175,22 +177,38 @@ function makeQuestion(array $overrides = [], ?User $by = null): \App\Domain\Ques
     return app(\App\Domain\QuestionBank\Actions\SaveQuestion::class)->create(questionData($overrides), $by ?? adminUser());
 }
 
-/** A question that has been sent for review and approved. @param array<string, mixed> $overrides */
-function approvedQuestion(array $overrides = [], ?User $author = null): \App\Domain\QuestionBank\Models\Question
+function currentVersion(\App\Domain\QuestionBank\Models\Question $question): \App\Domain\QuestionBank\Models\QuestionVersion
+{
+    return \App\Domain\QuestionBank\Models\QuestionVersion::query()->with(['options', 'answer', 'explanation', 'media'])
+        ->where('question_id', $question->id)->where('version_no', $question->refresh()->current_version_no)->firstOrFail();
+}
+
+/** Submitted and in review, ready for a decision. @param array<string, mixed> $overrides */
+function inReviewQuestion(array $overrides = [], ?User $author = null): \App\Domain\QuestionBank\Models\Question
 {
     $author ??= adminUser();
     $workflow = app(\App\Domain\QuestionBank\Actions\QuestionWorkflow::class);
     $question = makeQuestion($overrides, $author);
     $workflow->submit($question, $author);
+    $workflow->startReview($question->refresh(), $author);
 
-    return $workflow->approve($question->refresh(), $author);
+    return $question->refresh();
 }
 
-/** A question as it would arrive from a central release (read-only in a school). */
+/** A question that went through the whole workflow and is approved. @param array<string, mixed> $overrides */
+function approvedQuestion(array $overrides = [], ?User $author = null): \App\Domain\QuestionBank\Models\Question
+{
+    $author ??= adminUser();
+    $question = inReviewQuestion($overrides, $author);
+
+    return app(\App\Domain\QuestionBank\Actions\QuestionWorkflow::class)->approve($question, $author);
+}
+
+/** A question as it would arrive from a central release: approved and locked (read-only in a school). */
 function centralQuestion(): \App\Domain\QuestionBank\Models\Question
 {
     $question = approvedQuestion(['stem' => 'Central question '.uniqid()]);
-    $question->forceFill(['origin' => 'central'])->save();
+    $question->forceFill(['origin' => 'central_release', 'is_locked' => true])->save();
 
     return $question->refresh();
 }

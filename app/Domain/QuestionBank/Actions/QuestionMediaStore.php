@@ -3,6 +3,7 @@
 namespace App\Domain\QuestionBank\Actions;
 
 use App\Domain\QuestionBank\Models\QuestionMedia;
+use App\Domain\QuestionBank\Models\QuestionOption;
 use App\Domain\QuestionBank\Models\QuestionVersion;
 use App\Domain\QuestionBank\Support\QuestionRuleViolation;
 use Illuminate\Http\UploadedFile;
@@ -23,9 +24,10 @@ final class QuestionMediaStore
     /** @var array<string, string> mime => extension */
     private const TYPES = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'];
 
-    public function store(QuestionVersion $version, string $slot, UploadedFile $file, ?string $alt = null): QuestionMedia
+    /** @param 'stem'|'option' $role */
+    public function store(QuestionVersion $version, string $role, ?QuestionOption $option, UploadedFile $file, ?string $alt = null): QuestionMedia
     {
-        if (! preg_match('/^(stem|option:[A-F])$/', $slot)) {
+        if (! in_array($role, ['stem', 'option'], true) || ($role === 'option' && $option === null)) {
             throw new QuestionRuleViolation('That picture cannot be attached there.');
         }
 
@@ -39,13 +41,14 @@ final class QuestionMediaStore
             throw new QuestionRuleViolation('Each picture must be smaller than 2 MB.');
         }
 
-        $existing = QuestionMedia::query()->where('version_id', $version->id)->where('slot', $slot)->count();
+        $existing = QuestionMedia::query()->where('version_id', $version->id)->where('role', $role)
+            ->when($role === 'option', fn ($q) => $q->where('option_id', $option->id))->count();
 
-        if ($slot === 'stem' && $existing >= self::MAX_STEM_IMAGES) {
+        if ($role === 'stem' && $existing >= self::MAX_STEM_IMAGES) {
             throw new QuestionRuleViolation('A question can have up to '.self::MAX_STEM_IMAGES.' pictures.');
         }
 
-        if ($slot !== 'stem' && $existing >= 1) {
+        if ($role === 'option' && $existing >= 1) {
             throw new QuestionRuleViolation('An option can have one picture. Remove the current one first.');
         }
 
@@ -56,31 +59,33 @@ final class QuestionMediaStore
         return QuestionMedia::query()->create([
             'uuid' => $uuid,
             'version_id' => $version->id,
-            'slot' => $slot,
-            'disk' => 'local',
+            'option_id' => $role === 'option' ? $option->id : null,
+            'role' => $role,
+            'kind' => 'image',
             'path' => $path,
-            'original_name' => mb_substr($this->cleanName($file->getClientOriginalName()), 0, 255),
-            'mime' => $mime,
-            'size' => (int) $file->getSize(),
+            'mime_type' => $mime,
+            'size_bytes' => (int) $file->getSize(),
             'sha256' => hash_file('sha256', $file->getRealPath()),
             'alt_text' => $alt !== null && trim($alt) !== '' ? mb_substr(trim($alt), 0, 255) : null,
+            'position' => $existing,
         ]);
     }
 
     /** Points a new version at the same stored file as an earlier version. */
-    public function copy(QuestionMedia $media, QuestionVersion $to): QuestionMedia
+    public function copy(QuestionMedia $media, QuestionVersion $to, ?int $optionId): QuestionMedia
     {
         return QuestionMedia::query()->create([
             'uuid' => (string) Str::uuid(),
             'version_id' => $to->id,
-            'slot' => $media->slot,
-            'disk' => $media->disk,
+            'option_id' => $optionId,
+            'role' => $media->role,
+            'kind' => $media->kind,
             'path' => $media->path,
-            'original_name' => $media->original_name,
-            'mime' => $media->mime,
-            'size' => $media->size,
+            'mime_type' => $media->mime_type,
+            'size_bytes' => $media->size_bytes,
             'sha256' => $media->sha256,
             'alt_text' => $media->alt_text,
+            'position' => $media->position,
         ]);
     }
 
@@ -88,16 +93,10 @@ final class QuestionMediaStore
     public function remove(QuestionMedia $media): void
     {
         $path = $media->path;
-        $disk = $media->disk;
         $media->delete();
 
         if (! QuestionMedia::query()->where('path', $path)->exists()) {
-            Storage::disk($disk)->delete($path);
+            Storage::disk('local')->delete($path);
         }
-    }
-
-    private function cleanName(string $name): string
-    {
-        return preg_replace('/[^\p{L}\p{N}._ -]+/u', '_', basename($name)) ?? 'image';
     }
 }

@@ -24,6 +24,7 @@ class CredentialsRequest extends PermissionedRequest
             'arm_id' => ['nullable', 'integer', Rule::exists('class_arms', 'id')],
             'scope' => ['required', Rule::in(['pending_only', 'all'])],
             // Only needed when replacing every password; the controller checks it for scope "all".
+            // ("accepted" would demand the box even when nothing is being replaced.)
             'confirm_reset' => ['nullable'],
         ];
     }

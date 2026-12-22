@@ -17,10 +17,10 @@ class QuestionMediaController extends Controller
         $question = $media->version->question;
 
         abort_unless($access->canView($request->user(), $question), 403);
-        abort_unless(Storage::disk($media->disk)->exists($media->path), 404);
+        abort_unless(Storage::disk('local')->exists($media->path), 404);
 
-        return response()->file(Storage::disk($media->disk)->path($media->path), [
-            'Content-Type' => $media->mime,
+        return response()->file(Storage::disk('local')->path($media->path), [
+            'Content-Type' => $media->mime_type,
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, max-age=3600',
             'Content-Disposition' => 'inline',

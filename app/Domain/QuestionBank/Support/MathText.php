@@ -3,10 +3,9 @@
 namespace App\Domain\QuestionBank\Support;
 
 /**
- * Questions are plain text. Formulas are written between dollar signs, for example
- * $x^2 + 3x = 0$ (inline) or $$\frac{a}{b}$$ (on their own line), and are drawn in the
- * browser by a bundled library, so no internet connection is needed. Nothing here is ever
- * treated as HTML: text is always escaped when shown.
+ * Formulas are written between dollar signs: $x^2 + 3x = 0$ (inline) or $$\frac{a}{b}$$
+ * (on their own line). They are drawn in the browser by a bundled library, so no internet
+ * connection is needed.
  */
 final class MathText
 {
@@ -31,10 +30,15 @@ final class MathText
         return $open === null;
     }
 
-    /** Normalises a stem so the same question typed twice can be recognised. */
-    public static function fingerprint(string $stem): string
+    public static function hasFormula(string $text): bool
     {
-        $normalised = preg_replace('/\s+/u', ' ', mb_strtolower(trim($stem))) ?? '';
+        return (bool) preg_match('/(?<!\\\\)\$[^$]+(?<!\\\\)\$/', $text);
+    }
+
+    /** Normalises text so the same question typed twice can be recognised. */
+    public static function fingerprint(string $text): string
+    {
+        $normalised = preg_replace('/\s+/u', ' ', mb_strtolower(trim($text))) ?? '';
 
         return hash('sha256', $normalised);
     }

@@ -6,62 +6,78 @@ use App\Domain\Academics\Models\EducationLevel;
 use App\Domain\Academics\Models\Subject;
 use App\Domain\Identity\Models\User;
 use App\Support\Concerns\HasUuid;
+use App\Support\Concerns\ProfileTable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Question extends Model
 {
     use HasUuid;
+    use ProfileTable;
+
+    public const ORIGIN_CENTRAL_AUTHORED = 'central_authored';
+
+    public const ORIGIN_CENTRAL_RELEASE = 'central_release';
 
     public const ORIGIN_LOCAL = 'local';
 
-    public const ORIGIN_CENTRAL = 'central';
+    public const TYPE_OBJECTIVE = 'objective';
 
-    public const TYPE_SINGLE_CHOICE = 'single_choice';
+    public const TYPE_THEORY = 'theory';
 
     public const DRAFT = 'draft';
 
+    public const SUBMITTED = 'submitted';
+
     public const IN_REVIEW = 'in_review';
 
-    public const CHANGES_REQUESTED = 'changes_requested';
+    public const CORRECTION_REQUESTED = 'correction_requested';
 
     public const APPROVED = 'approved';
 
-    public const ARCHIVED = 'archived';
+    public const REJECTED = 'rejected';
+
+    public const RETIRED = 'retired';
 
     /** @var array<string, string> */
     public const STATUSES = [
         self::DRAFT => 'Draft',
-        self::IN_REVIEW => 'Waiting for review',
-        self::CHANGES_REQUESTED => 'Changes requested',
+        self::SUBMITTED => 'Submitted',
+        self::IN_REVIEW => 'In review',
+        self::CORRECTION_REQUESTED => 'Changes requested',
         self::APPROVED => 'Approved',
-        self::ARCHIVED => 'Archived',
+        self::REJECTED => 'Rejected',
+        self::RETIRED => 'Retired',
     ];
+
+    /** @var array<string, string> */
+    public const TYPES = [self::TYPE_OBJECTIVE => 'Objective (choose one answer)', self::TYPE_THEORY => 'Theory (written answer)'];
 
     /** @var array<string, string> */
     public const DIFFICULTIES = ['easy' => 'Easy', 'medium' => 'Medium', 'hard' => 'Hard'];
 
     /** @var array<string, string> */
     public const RIGHTS = [
-        'unknown' => 'Not yet checked',
-        'owned' => 'Owned (written by us)',
-        'licensed' => 'Licensed for our use',
-        'public_domain' => 'Public domain',
-        'permission_granted' => 'Permission granted',
-        'restricted' => 'Restricted (do not release)',
+        'unverified' => 'Not yet checked',
+        'own_work' => 'Own work (written by us)',
+        'permitted' => 'Permission to use and share',
+        'restricted' => 'Restricted',
+        'not_permitted' => 'Not permitted',
     ];
 
     /** Rights values that allow a question to enter a release. */
-    public const RIGHTS_CLEARED = ['owned', 'licensed', 'public_domain', 'permission_granted'];
+    public const RIGHTS_CLEARED = ['permitted', 'own_work'];
 
     /** @var array<string, string> */
     public const SOURCE_TYPES = [
-        'original' => 'Written for this bank',
+        'teacher_authored' => 'Written by a teacher',
         'past_exam' => 'Past examination',
         'textbook' => 'Textbook or syllabus',
-        'online' => 'Online resource',
+        'contributed' => 'Contributed',
+        'ai_assisted' => 'AI-assisted',
         'other' => 'Other',
     ];
 
@@ -69,17 +85,18 @@ class Question extends Model
 
     public const MAX_OPTIONS = 6;
 
-    protected $table = 'questions';
+    protected string $baseTable = 'questions';
 
     protected $fillable = [
-        'uuid', 'origin', 'forked_from_uuid', 'subject_id', 'topic_id', 'education_level_id', 'question_type',
-        'difficulty', 'status', 'rights_status', 'source_type', 'source_reference', 'source_year', 'author_name',
-        'current_version_id', 'approved_version_id', 'created_by', 'approved_by', 'approved_at',
+        'uuid', 'origin', 'subject_id', 'education_level_id', 'topic_id', 'question_type', 'difficulty', 'status',
+        'current_version_no', 'published_version_no', 'source_type', 'source_citation', 'source_year',
+        'contributor_name', 'contributor_user_uuid', 'rights_status', 'rights_notes', 'is_locked',
+        'source_release_uuid', 'forked_from_uuid', 'forked_from_version_no', 'created_by',
     ];
 
     protected function casts(): array
     {
-        return ['approved_at' => 'datetime', 'source_year' => 'integer'];
+        return ['is_locked' => 'boolean', 'source_year' => 'integer', 'current_version_no' => 'integer', 'published_version_no' => 'integer'];
     }
 
     public function statusLabel(): string
@@ -87,9 +104,14 @@ class Question extends Model
         return self::STATUSES[$this->status] ?? ucfirst($this->status);
     }
 
-    public function isCentralOrigin(): bool
+    public function isObjective(): bool
     {
-        return $this->origin === self::ORIGIN_CENTRAL;
+        return $this->question_type === self::TYPE_OBJECTIVE;
+    }
+
+    public function isCentralRelease(): bool
+    {
+        return $this->origin === self::ORIGIN_CENTRAL_RELEASE || $this->is_locked;
     }
 
     public function isRightsCleared(): bool
@@ -97,22 +119,22 @@ class Question extends Model
         return in_array($this->rights_status, self::RIGHTS_CLEARED, true);
     }
 
-    /** The newest version is already approved, so changing it must create a new version. */
-    public function currentVersionIsApproved(): bool
+    /** A version that has been submitted can never change, so any content change needs a new version. */
+    public function hasPublishedVersion(): bool
     {
-        return $this->current_version_id !== null && $this->current_version_id === $this->approved_version_id;
+        return $this->published_version_no !== null;
     }
 
     /**
-     * Only questions that have an approved version and cleared rights can enter a release.
+     * Only questions with an approved version, not retired, with cleared rights can enter a release.
      *
      * @param  Builder<Question>  $query
      * @return Builder<Question>
      */
     public function scopeReleasable(Builder $query): Builder
     {
-        return $query->whereNotNull('approved_version_id')
-            ->where('status', '!=', self::ARCHIVED)
+        return $query->whereNotNull('published_version_no')
+            ->where('status', '!=', self::RETIRED)
             ->whereIn('rights_status', self::RIGHTS_CLEARED);
     }
 
@@ -122,10 +144,10 @@ class Question extends Model
         return $this->belongsTo(Subject::class, 'subject_id');
     }
 
-    /** @return BelongsTo<QuestionTopic, $this> */
+    /** @return BelongsTo<Topic, $this> */
     public function topic(): BelongsTo
     {
-        return $this->belongsTo(QuestionTopic::class, 'topic_id');
+        return $this->belongsTo(Topic::class, 'topic_id');
     }
 
     /** @return BelongsTo<EducationLevel, $this> */
@@ -134,39 +156,33 @@ class Question extends Model
         return $this->belongsTo(EducationLevel::class, 'education_level_id');
     }
 
-    /** @return BelongsTo<QuestionVersion, $this> */
-    public function currentVersion(): BelongsTo
-    {
-        return $this->belongsTo(QuestionVersion::class, 'current_version_id');
-    }
-
-    /** @return BelongsTo<QuestionVersion, $this> */
-    public function approvedVersion(): BelongsTo
-    {
-        return $this->belongsTo(QuestionVersion::class, 'approved_version_id');
-    }
-
     /** @return HasMany<QuestionVersion, $this> */
     public function versions(): HasMany
     {
-        return $this->hasMany(QuestionVersion::class, 'question_id')->orderByDesc('version_number');
+        return $this->hasMany(QuestionVersion::class, 'question_id')->orderByDesc('version_no');
     }
 
-    /** @return HasMany<QuestionReview, $this> */
-    public function reviews(): HasMany
+    /** The newest version (current_version_no always equals the highest version number). @return HasOne<QuestionVersion, $this> */
+    public function currentVersion(): HasOne
     {
-        return $this->hasMany(QuestionReview::class, 'question_id')->orderByDesc('decided_at')->orderByDesc('id');
+        return $this->hasOne(QuestionVersion::class, 'question_id')->ofMany('version_no', 'max');
+    }
+
+    /** The newest approved version, the one releases and exams use. @return HasOne<QuestionVersion, $this> */
+    public function publishedVersion(): HasOne
+    {
+        return $this->hasOne(QuestionVersion::class, 'question_id')->ofMany(['version_no' => 'max'], fn (Builder $q) => $q->where('status', 'approved'));
+    }
+
+    /** @return HasMany<QuestionExaminationMapping, $this> */
+    public function mappings(): HasMany
+    {
+        return $this->hasMany(QuestionExaminationMapping::class, 'question_id')->orderBy('category_id')->orderBy('exam_year');
     }
 
     /** @return BelongsTo<User, $this> */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
-    }
-
-    /** @return BelongsTo<User, $this> */
-    public function approver(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'approved_by');
     }
 }

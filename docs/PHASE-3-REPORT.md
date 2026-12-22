@@ -1,47 +1,45 @@
-# Phase 3 report - Question bank
+# Phase 3 report - Question bank (Phase 3b: aligned with the approved ERD Part 3)
 
-**Status: written, NOT tested.** As in Phases 1 and 2, no PHP or Composer was available where this code was written, so none of it has been run. Treat every item as untested until the GitHub Actions jobs have run and passed. This is the end of the first three-phase block, so the first full test checkpoint (including phone-width Playwright checks) is due next.
+**Status: written, NOT run.** No PHP was available where this code was written. CI has to run it.
 
-## Objective
+## Why there is a 3b
 
-A question bank that works in both profiles: the central platform writes, reviews and approves the shared bank; a school keeps its own questions and (from a later phase) installs central releases as read-only content.
+The first Phase 3 (commit phase-3) was built from a short summary of the design instead of from ERD Part 3, and it did not match it. Phase 3b replaces it with a version built from the approved document. Nothing was in production; the staging database must be reset (see the end).
 
-## What was written
+## What follows the approved ERD Part 3 now
 
-| Area | State | Notes |
-|---|---|---|
-| Data | Written, untested | One shared migration (both profiles): categories and topics, questions, versions, options, answer keys, pictures, review history. **The correct answer is held in its own table**, not on the question or option rows. |
-| Questions and versions | Written, untested | Single-answer questions, 2 to 6 options. Text, options, key and pictures live in versions. An approved version is never edited: changing its content creates the next version and the approved one stays in force until the new one is approved. Settings-only changes do not create a version. |
-| Categories and topics | Written, untested | Two levels per subject (category, topic). One topic per question (stored on the question; no mapping table). Archive instead of delete. |
-| Formulas | Written, untested | Plain text with formulas between dollar signs. Drawn in the browser by KaTeX, **bundled with the application** (added to `scripts/bootstrap.sh`), so no internet is needed. Unclosed formulas are refused on the server. Text is always escaped; formulas cannot run links or HTML. Live preview while writing. |
-| Pictures | Written, untested | PNG, JPEG, WebP only (SVG refused), 2 MB each, up to 3 per question and 1 per option, description text field for accessibility. Stored privately and served only through a permission-checked route. A new version points at the same file; a file is deleted only when no version uses it. |
-| Provenance and rights | Written, untested | Source type, reference, year, author credit, and a rights status. **Only approved, non-archived questions with cleared rights are releasable** (`Question::releasable()` scope, ready for Phase 8). |
-| Review | Written, untested | Draft, waiting for review, changes requested (a note is required), approved, archived. Review history is kept. Approving your own question needs the extra "approve own" permission. |
-| Central questions in a school | Written, untested | Read-only. "Make my own copy to edit" creates a local draft that remembers its source; asking twice returns the same copy; the central question is never changed. Central categories and topics are read-only too. |
-| Who sees what | Written, untested | "See all" sees everything. Teachers see questions they wrote plus approved questions in subjects they are assigned to this session. Enforced in the query for lists, search, export, pictures and single pages. Teachers can write only in their own subjects. |
-| Import and export | Written, untested | **Export** (both profiles): CSV with answers, spreadsheet-injection-safe, limited to what the person may see and filter. **Import** (school profile): reuses the Phase 2 pipeline (column matching, preview, duplicates skipped, all-or-nothing or valid-rows-only). Imported questions are drafts owned by the school. Uses the same content rules as the form. |
-| Central subjects and levels | Written, untested | New small central screen (Subjects and levels) so the central bank has something to file questions under. |
-| Roles | Written, untested | New permissions in the "Question bank" group. Question bank administrator and Question reviewer (central), Principal, Examination officer, Teacher and Class teacher (school) updated. **Roles that already exist in a database are not changed**; a fresh install picks these up. |
+| Area | State |
+|---|---|
+| Table names | One definition, two prefixes: `questions`, `question_versions`, ... in central; `local_questions`, `local_question_versions`, ... in a school. `examination_categories`, `topics` and `education_levels` are shared. `local_question_sync_status` exists in school only (written by the sync agent in Phase 6). |
+| Versions | `version_no`, `status` (draft, submitted, approved, rejected, superseded, retired), `change_note`, `provenance_snapshot`, `content_hash`, `submitted_at`, `approved_at`. **A version freezes when it is submitted**: the model refuses any later change to the version, its options, answer, explanation or pictures. |
+| Content hash | SHA-256 of the canonical stem, options (with their identities), answer and marks, fixed at submit. Ready for release packaging and install checks. |
+| Options | Own `uuid` and `position`; no letters and no correct-answer column. Letters A to F are computed when shown. An option that is unchanged keeps its uuid in the next version. |
+| Answers | Separate server-only `question_answers` (option, expected answer, rubric, alternatives). Explanation and marking guide are in `question_explanations`. |
+| Content format | Content is a sanitised HTML subset (`html_basic`, or `html_math` when it has a formula). Authors type plain text; it is stored escaped and shown through an allow-list cleaner (no scripts, no attributes, no links). Formulas are still drawn offline by the bundled KaTeX. |
+| Question types | Objective and theory (theory has an expected answer and marks; no options). |
+| Workflow | draft, submitted, in review, approved / rejected / correction requested, retired. Correction requested leads back to draft through a new version. Only a never-submitted draft can be deleted. Every step is audited (the reviewer's note is kept in the audit entry). |
+| Rights and provenance | ERD values: rights `unverified, permitted, own_work, restricted, not_permitted`; source types `past_exam, textbook, teacher_authored, contributed, ai_assisted, other`; citation, year, contributor, rights notes. Releasable = approved, not retired, rights `permitted` or `own_work`. |
+| Examination categories | New data table (WAEC, NECO, JAMB, ...) with a management screen, and per-question mappings (category, year, paper reference). |
+| Topics | `topics` with `parent_key`, topics and subtopics, unique per subject. |
+| Central questions in a school | Locked (`is_locked`), read-only; "Make my own copy" forks into a local draft with new UUIDs and `forked_from_uuid` / `forked_from_version_no`. |
+| Import and export | Same pipeline as before, now on the aligned tables; import adds a Marks column. Theory questions are authored on screen, not imported. |
 
-## Tests written (not yet run)
+## Left out on purpose (as the ERD says)
 
-About 85 new test functions (counting datasets, more): formula checking, every content rule, versioning (draft edited in place, approved never edited, settings-only changes), the releasable rule, pictures (type, size, count, copying, file cleanup), audit entries without answers, the review workflow and self-approval rule, form and permission checks on every new route, teacher visibility and subject limits, escaped output, search symbols treated as text, export safety and scoping, topics, central taxonomy screen, fork-on-edit and read-only central content, and the question import.
+- `question_reviews`, duplicates and media licence tables: Central slice. Review notes and history come from the audit log.
+- Sync status writes: Phase 6.
+- A rich-text editor: authoring is plain text for now (paragraphs and formulas). Content that arrives from elsewhere can contain basic formatting and keeps it; editing it on screen turns it back into plain text.
+- Duplicate detection is exact-match within a subject for imports only.
 
-## Decisions made inside the approved design
+## Differences from the ERD you should know about
 
-- Draft and "changes requested" questions are edited in place; a question waiting for review must be taken out of review first.
-- A question edited after approval returns to Draft status, but its approved version stays releasable until replaced.
-- Rights are declared by the author and can be corrected by anyone who can edit; approval does not clear rights by itself. Approved questions with uncleared rights simply cannot be released.
-- Topic is optional on a question.
-- Pictures are managed from the question form (upload, describe, tick to remove), so versioning stays simple.
+- Topics have no read-only/central flag (the ERD does not define one). Taxonomy rows will be reconciled by UUID when releases are built.
+- "Withdraw from review" does not exist: a submitted version is frozen, so only a reviewer can send it back.
 
-## Open questions for you
+## Tests
 
-1. **Central bulk import.** Import uses Phase 2's import tables, which exist only in the school profile. Central can write questions one at a time and export, but not bulk-import yet. Options: move the import tables to both profiles (a change to Phase 2 files), or add it in a later phase. I left it out and did not change Phase 2.
-2. **Existing roles.** Should I add an "upgrade roles" command that adds the new Question bank permissions to roles already created, or is a fresh install enough for now (nothing is deployed yet)?
-3. **Excel import** (from Phase 2) is still CSV only, as agreed by default.
+Rewritten for the aligned design: HTML cleaning, table names per profile, versioning and freezing (including attempts to tamper with frozen versions), content hash, option identity across versions, theory questions, mappings, pictures, the whole workflow and its rules, permissions and pages, locked questions and forking, and the import.
 
-## Needs attention at the first test run
+## Before deploying the new version to staging
 
-- `npm install` now includes `katex`; first build should be checked in the Playwright phone-width run (formula rendering, form on a 360 px screen).
-- Picture tests use fake images and need the PHP GD extension in CI (already installed by the Phase 1 workflow, to be confirmed).
+The new migration replaces the earlier one under the same file name, so the staging database must be reset once (drop and recreate the schema), then redeploy. The first administrator is recreated on start.

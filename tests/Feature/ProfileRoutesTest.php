@@ -32,10 +32,17 @@ it('has no school tables in the central database and no central-only tables in a
 });
 
 it('has the question bank tables and routes in both profiles, and the taxonomy screen only in central', function (): void {
-    foreach (['questions', 'question_versions', 'question_options', 'question_answer_keys', 'question_media', 'question_topics', 'question_reviews'] as $table) {
+    $p = Profile::current()->isSchool() ? 'local_' : '';
+
+    foreach (['questions', 'question_versions', 'question_options', 'question_answers', 'question_explanations', 'question_media', 'question_examination_mappings'] as $table) {
+        expect(\Illuminate\Support\Facades\Schema::hasTable($p.$table))->toBeTrue();
+    }
+
+    foreach (['topics', 'examination_categories'] as $table) {
         expect(\Illuminate\Support\Facades\Schema::hasTable($table))->toBeTrue();
     }
 
+    expect(\Illuminate\Support\Facades\Schema::hasTable('local_question_sync_status'))->toBe(Profile::current()->isSchool());
     expect(Route::has('questions.index'))->toBeTrue()->and(Route::has('topics.index'))->toBeTrue()
         ->and(Route::has('taxonomy.index'))->toBe(Profile::current()->isCentral())
         ->and(Route::has('questions.fork'))->toBeTrue();

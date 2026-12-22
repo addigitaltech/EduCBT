@@ -9,7 +9,9 @@ use App\Domain\QuestionBank\Actions\ForkQuestion;
 use App\Domain\QuestionBank\Actions\QuestionWorkflow;
 use App\Domain\QuestionBank\Actions\SaveQuestion;
 use App\Domain\QuestionBank\Models\Question;
-use App\Domain\QuestionBank\Models\QuestionTopic;
+use App\Domain\Audit\Models\AuditLog;
+use App\Domain\QuestionBank\Models\ExaminationCategory;
+use App\Domain\QuestionBank\Models\Topic;
 use App\Domain\QuestionBank\Models\QuestionVersion;
 use App\Domain\QuestionBank\Support\QuestionAccess;
 use App\Domain\QuestionBank\Support\QuestionQuery;
@@ -43,7 +45,8 @@ class QuestionController extends Controller
             'questions' => $questions,
             'filters' => $filters,
             'subjects' => Subject::query()->orderBy('name')->get(),
-            'topics' => QuestionTopic::query()->with('parent')->orderBy('subject_id')->orderBy('parent_id')->orderBy('sort_order')->get(),
+            'topics' => Topic::query()->with('parent')->orderBy('subject_id')->orderBy('parent_key')->orderBy('sort_order')->get(),
+            'categories' => ExaminationCategory::query()->orderBy('sort_order')->get(),
         ]);
     }
 
@@ -64,7 +67,7 @@ class QuestionController extends Controller
         return view('questions.form', $this->formData($request) + [
             'question' => null,
             'version' => null,
-            'defaults' => ['rights_status' => Profile::current()->isSchool() ? 'owned' : 'unknown', 'difficulty' => 'medium'],
+            'defaults' => ['rights_status' => Profile::current()->isSchool() ? 'own_work' : 'unverified', 'difficulty' => 'medium', 'question_type' => 'objective', 'max_marks' => '1'],
         ]);
     }
 
@@ -84,21 +87,23 @@ class QuestionController extends Controller
         $user = $request->user();
         abort_unless($this->access->canView($user, $question), 403);
 
-        $question->load(['subject', 'topic.parent', 'level', 'creator:id,name', 'approver:id,name', 'reviews.actor:id,name']);
-        $current = QuestionVersion::query()->with(['options', 'answerKey', 'media'])->find($question->current_version_id);
-        $approved = $question->approved_version_id !== null && $question->approved_version_id !== $question->current_version_id
-            ? QuestionVersion::query()->with(['options', 'answerKey', 'media'])->find($question->approved_version_id)
+        $question->load(['subject', 'topic.parent', 'level', 'creator:id,name', 'mappings.category']);
+        $with = ['options', 'answer', 'explanation', 'media'];
+        $current = QuestionVersion::query()->with($with)->where('question_id', $question->id)->where('version_no', $question->current_version_no)->first();
+        $published = $question->published_version_no !== null && $question->published_version_no !== $question->current_version_no
+            ? QuestionVersion::query()->with($with)->where('question_id', $question->id)->where('version_no', $question->published_version_no)->first()
             : null;
 
         return view('questions.show', [
             'question' => $question,
             'current' => $current,
-            'approved' => $approved,
-            'versions' => $question->versions()->get(['id', 'version_number', 'created_at', 'created_by']),
+            'published' => $published,
+            'versions' => $question->versions()->get(['id', 'version_no', 'status', 'content_hash', 'submitted_at', 'approved_at']),
+            'history' => AuditLog::query()->where('entity_type', 'question')->where('entity_uuid', $question->uuid)->orderByDesc('occurred_at')->orderByDesc('id')->limit(30)->get(),
             'canEdit' => $this->access->canEdit($user, $question),
             'canManage' => $this->access->canManage($user, $question),
             'canFork' => $this->access->canFork($user, $question),
-            'canReview' => $user->can('questions.review') && $question->status === Question::IN_REVIEW,
+            'canReview' => $user->can('questions.review') && ! $question->is_locked,
             'ownApprovalBlocked' => $question->created_by === $user->getKey() && ! $user->can('questions.approve_own'),
         ]);
     }
@@ -109,10 +114,11 @@ class QuestionController extends Controller
         abort_unless($this->access->canView($user, $question) && $this->access->canManage($user, $question), 403);
 
         if (! $this->access->canEdit($user, $question)) {
-            return redirect()->route('questions.show', $question)->withErrors(['question' => 'This question cannot be changed right now. '.($question->status === Question::IN_REVIEW ? 'Take it out of review first.' : 'Restore it first.')]);
+            return redirect()->route('questions.show', $question)->withErrors(['question' => 'This question cannot be changed right now. '.(in_array($question->status, [Question::SUBMITTED, Question::IN_REVIEW], true) ? 'It is waiting for the reviewer.' : 'Its status does not allow changes.')]);
         }
 
-        $version = QuestionVersion::query()->with(['options', 'answerKey', 'media'])->findOrFail($question->current_version_id);
+        $version = QuestionVersion::query()->with(['options', 'answer', 'explanation', 'media'])->where('question_id', $question->id)->where('version_no', $question->current_version_no)->firstOrFail();
+        $question->load('mappings');
 
         return view('questions.form', $this->formData($request) + ['question' => $question, 'version' => $version, 'defaults' => []]);
     }
@@ -129,7 +135,7 @@ class QuestionController extends Controller
 
         $question->refresh();
 
-        return redirect()->route('questions.show', $question)->with('status', $question->status === Question::DRAFT && $question->approved_version_id !== null
+        return redirect()->route('questions.show', $question)->with('status', $question->status === Question::DRAFT && $question->published_version_no !== null
             ? 'Saved as a new version. The previously approved version stays in use until this one is approved.'
             : 'Question saved.');
     }
@@ -138,15 +144,14 @@ class QuestionController extends Controller
     {
         $this->authorizeManage($request, $question);
 
-        return $this->run($question, fn () => $workflow->submit($question, $request->user(), $request->input('note')), 'Sent for review.');
+        return $this->run($question, fn () => $workflow->submit($question, $request->user(), $request->input('note')), 'Submitted for review. The version is now frozen.');
     }
 
-    public function withdraw(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
+    public function startReview(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
     {
-        $user = $request->user();
-        abort_unless($this->access->canView($user, $question) && ($this->access->canManage($user, $question) || $user->can('questions.review')), 403);
+        abort_unless($this->access->canView($request->user(), $question), 403);
 
-        return $this->run($question, fn () => $workflow->withdraw($question, $user), 'Taken out of review. You can edit it again.');
+        return $this->run($question, fn () => $workflow->startReview($question, $request->user()), 'Review started.');
     }
 
     public function approve(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
@@ -165,18 +170,32 @@ class QuestionController extends Controller
         return $this->run($question, fn () => $workflow->requestChanges($question, $request->user(), $data['note']), 'Sent back to the author.');
     }
 
-    public function archive(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
+    public function reject(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
     {
-        $this->authorizeManage($request, $question);
+        abort_unless($this->access->canView($request->user(), $question), 403);
+        $data = $request->validate(['note' => ['required', 'string', 'max:2000']], ['note.required' => 'Say why the question is rejected.']);
 
-        return $this->run($question, fn () => $workflow->archive($question, $request->user()), 'Question archived.');
+        return $this->run($question, fn () => $workflow->reject($question, $request->user(), $data['note']), 'Question rejected.');
     }
 
-    public function restore(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
+    public function retire(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
     {
         $this->authorizeManage($request, $question);
 
-        return $this->run($question, fn () => $workflow->restore($question, $request->user()), 'Question restored.');
+        return $this->run($question, fn () => $workflow->retire($question, $request->user()), 'Question retired. It can no longer be included in a release.');
+    }
+
+    public function discard(Request $request, Question $question, QuestionWorkflow $workflow): RedirectResponse
+    {
+        $this->authorizeManage($request, $question);
+
+        try {
+            $workflow->discard($question, $request->user());
+        } catch (QuestionRuleViolation $e) {
+            return redirect()->route('questions.show', $question)->withErrors(['question' => $e->getMessage()]);
+        }
+
+        return redirect()->route('questions.index')->with('status', 'Draft deleted.');
     }
 
     public function fork(Request $request, Question $question, ForkQuestion $fork): RedirectResponse
@@ -217,7 +236,8 @@ class QuestionController extends Controller
 
         return [
             'subjects' => Subject::query()->where('status', 'active')->when($writable !== null, fn ($q) => $q->whereIn('id', $writable))->orderBy('name')->get(),
-            'topics' => QuestionTopic::query()->with('parent')->where('status', 'active')->orderBy('subject_id')->orderBy('parent_id')->orderBy('sort_order')->get(),
+            'topics' => Topic::query()->with('parent')->where('status', 'active')->orderBy('subject_id')->orderBy('parent_key')->orderBy('sort_order')->get(),
+            'categories' => ExaminationCategory::query()->where('status', 'active')->orderBy('sort_order')->get(),
             'levels' => EducationLevel::query()->where('status', 'active')->orderBy('sort_order')->get(),
         ];
     }

@@ -213,3 +213,7 @@ details.panel > .panel__body { padding: 1rem; }
 .q-preview-small:empty { display: none; }
 .label-like { font-weight: 600; display: block; }
 .katex-display { overflow-x: auto; overflow-y: hidden; }
+.q-html p { margin: 0 0 0.5rem; }
+.q-html p:last-child { margin-bottom: 0; }
+.q-html ul, .q-html ol { margin: 0 0 0.5rem; padding-left: 1.25rem; }
+.q-plain { white-space: pre-wrap; overflow-wrap: anywhere; }

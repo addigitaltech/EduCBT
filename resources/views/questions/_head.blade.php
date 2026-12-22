@@ -6,7 +6,7 @@
 </div>
 <nav class="tabs" aria-label="Question bank sections">
     <a href="{{ route('questions.index') }}" @if (request()->routeIs('questions.*') && ! request()->routeIs('questions.create')) aria-current="page" @endif>Questions</a>
-    <a href="{{ route('topics.index') }}" @if (request()->routeIs('topics.*')) aria-current="page" @endif>Categories and topics</a>
+    <a href="{{ route('topics.index') }}" @if (request()->routeIs('topics.*')) aria-current="page" @endif>Topics and categories</a>
     @if (\App\Support\Profile\Profile::current()->isSchool() && auth()->user()->can('questions.import'))
         <a href="{{ route('imports.create', 'questions') }}">Import</a>
     @endif

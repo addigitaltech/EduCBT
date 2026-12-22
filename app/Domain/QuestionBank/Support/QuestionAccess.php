@@ -17,8 +17,8 @@ use Illuminate\Database\Eloquent\Builder;
  * See:   "questions.view_all" sees everything. Otherwise (a teacher) a person sees the
  *        questions they wrote, plus approved questions in subjects they are assigned to
  *        this session.
- * Edit:  needs "questions.manage". Central-origin questions are read-only in a school
- *        (use "Make my own copy"). Archived questions and questions waiting for review
+ * Edit:  needs "questions.manage". Locked (central release) questions are read-only: use
+ *        "Make my own copy". Questions that were submitted, are in review, rejected or retired
  *        are not edited. "questions.manage_all" widens this from your own questions to any.
  */
 final class QuestionAccess
@@ -41,7 +41,7 @@ final class QuestionAccess
 
             if ($subjectIds !== []) {
                 $any->orWhere(function (Builder $assigned) use ($subjectIds): void {
-                    $assigned->whereIn('subject_id', $subjectIds)->whereNotNull('approved_version_id');
+                    $assigned->whereIn('subject_id', $subjectIds)->whereNotNull('published_version_no');
                 });
             }
         });
@@ -69,30 +69,26 @@ final class QuestionAccess
     /** May this person change the question at all (ignoring what state it is in)? */
     public function canManage(User $user, Question $question): bool
     {
-        if (! $user->can('questions.manage')) {
-            return false;
-        }
-
-        if ($question->isCentralOrigin() && Profile::current()->isSchool()) {
+        if (! $user->can('questions.manage') || $question->is_locked) {
             return false;
         }
 
         return $user->can('questions.manage_all') || $question->created_by === $user->getKey();
     }
 
-    /** May this person edit the question right now? Not while archived or waiting for review. */
+    /** May this person edit the question right now? */
     public function canEdit(User $user, Question $question): bool
     {
         return $this->canManage($user, $question)
-            && ! in_array($question->status, [Question::ARCHIVED, Question::IN_REVIEW], true);
+            && ! in_array($question->status, [Question::SUBMITTED, Question::IN_REVIEW, Question::REJECTED, Question::RETIRED], true);
     }
 
-    /** A school can make its own editable copy of a question that came from the central bank. */
+    /** A school can make its own editable copy of a locked question that came from the central bank. */
     public function canFork(User $user, Question $question): bool
     {
-        return $question->isCentralOrigin()
+        return $question->is_locked
             && Profile::current()->isSchool()
-            && $question->approved_version_id !== null
+            && $question->published_version_no !== null
             && $user->can('questions.manage')
             && $this->canView($user, $question);
     }

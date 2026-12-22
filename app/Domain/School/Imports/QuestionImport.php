@@ -6,14 +6,15 @@ use App\Domain\Academics\Models\Subject;
 use App\Domain\Identity\Models\User;
 use App\Domain\QuestionBank\Actions\SaveQuestion;
 use App\Domain\QuestionBank\Models\Question;
-use App\Domain\QuestionBank\Models\QuestionTopic;
+use App\Domain\QuestionBank\Models\Topic;
 use App\Domain\QuestionBank\Models\QuestionVersion;
+use App\Domain\QuestionBank\Support\HtmlBasic;
 use App\Domain\QuestionBank\Support\MathText;
 use App\Domain\QuestionBank\Support\QuestionRuleViolation;
 
 /**
- * Imports single-answer questions from CSV into a school's own bank. Imported questions
- * arrive as drafts (rights: owned by the school) and go through review like any other.
+ * Imports single-answer (objective) questions from CSV into a school's own bank. Imported questions
+ * arrive as drafts (rights: own work) and go through review like any other.
  * All content rules come from SaveQuestion::clean(), so an import cannot be looser than the form.
  */
 final class QuestionImport implements ImportDefinition
@@ -61,9 +62,10 @@ final class QuestionImport implements ImportDefinition
             'correct' => ['label' => 'Correct option (letter)', 'required' => true, 'aliases' => ['correct', 'answer', 'correct answer', 'key', 'correct option'], 'example' => 'B'],
             'explanation' => ['label' => 'Explanation', 'required' => false, 'aliases' => ['explanation', 'solution', 'working'], 'example' => 'Factorise: (x - 2)(x - 3) = 0.'],
             'source_type' => ['label' => 'Source type', 'required' => false, 'aliases' => ['source type', 'source_type', 'source'], 'example' => 'original'],
-            'source_reference' => ['label' => 'Source reference', 'required' => false, 'aliases' => ['source reference', 'source_reference', 'reference'], 'example' => 'JSS 2 syllabus, week 4'],
+            'source_citation' => ['label' => 'Source details', 'required' => false, 'aliases' => ['source details', 'source citation', 'source_citation', 'source reference', 'source_reference', 'reference'], 'example' => 'JSS 2 syllabus, week 4'],
             'source_year' => ['label' => 'Source year', 'required' => false, 'aliases' => ['source year', 'source_year', 'year'], 'example' => '2025'],
-            'author_name' => ['label' => 'Author', 'required' => false, 'aliases' => ['author', 'author name', 'written by'], 'example' => 'Mr Okafor'],
+            'contributor_name' => ['label' => 'Author', 'required' => false, 'aliases' => ['author', 'author name', 'author_name', 'contributor', 'written by'], 'example' => 'Mr Okafor'],
+            'marks' => ['label' => 'Marks', 'required' => false, 'aliases' => ['marks', 'max marks', 'score'], 'example' => '1'],
         ];
     }
 
@@ -112,11 +114,13 @@ final class QuestionImport implements ImportDefinition
             'subject_id' => $subject?->id,
             'topic_id' => $topicId,
             'difficulty' => array_key_exists($difficulty, Question::DIFFICULTIES) ? $difficulty : 'medium',
-            'rights_status' => 'owned',
+            'question_type' => 'objective',
+            'rights_status' => 'own_work',
             'source_type' => $sourceType,
-            'source_reference' => $row['source_reference'] ?? null,
+            'source_citation' => $row['source_citation'] ?? null,
             'source_year' => trim($row['source_year'] ?? '') === '' ? null : trim($row['source_year']),
-            'author_name' => $row['author_name'] ?? null,
+            'contributor_name' => $row['contributor_name'] ?? null,
+            'max_marks' => trim($row['marks'] ?? ''),
             'stem' => $row['question'] ?? '',
             'explanation' => $row['explanation'] ?? null,
             'options' => $options,
@@ -142,7 +146,7 @@ final class QuestionImport implements ImportDefinition
 
             if (isset($seen[$key])) {
                 $errors[] = 'This question appears more than once in the file.';
-            } elseif (QuestionVersion::query()->where('stem_hash', $hash)->whereHas('question', fn ($q) => $q->where('subject_id', $subject->id))->exists()) {
+            } elseif (QuestionVersion::query()->where('stem', HtmlBasic::fromText($row['question']))->whereHas('question', fn ($q) => $q->where('subject_id', $subject->id))->exists()) {
                 $duplicate = true;
             }
         }
@@ -167,11 +171,13 @@ final class QuestionImport implements ImportDefinition
             'subject_id' => (int) $row['subject_id'],
             'topic_id' => ($row['topic_id'] ?? '') === '' ? null : (int) $row['topic_id'],
             'difficulty' => $row['difficulty'] ?? 'medium',
-            'rights_status' => 'owned',
+            'question_type' => 'objective',
+            'rights_status' => 'own_work',
             'source_type' => ($row['source_type'] ?? '') === '' ? null : $row['source_type'],
-            'source_reference' => $row['source_reference'] ?? null,
+            'source_citation' => $row['source_citation'] ?? null,
             'source_year' => ($row['source_year'] ?? '') === '' ? null : $row['source_year'],
-            'author_name' => $row['author_name'] ?? null,
+            'contributor_name' => $row['contributor_name'] ?? null,
+            'max_marks' => $row['marks'] ?? '',
             'stem' => $row['question'] ?? '',
             'explanation' => $row['explanation'] ?? null,
             'options' => $options,
@@ -199,21 +205,21 @@ final class QuestionImport implements ImportDefinition
     private function topic(Subject $subject, string $text): array
     {
         $parts = array_values(array_filter(array_map('trim', explode('>', $text)), fn ($p) => $p !== ''));
-        $base = QuestionTopic::query()->where('subject_id', $subject->id)->where('status', 'active');
-        $notFound = 'Topic "'.$text.'" was not found for this subject. Add it under Question bank, Categories and topics first.';
+        $base = Topic::query()->where('subject_id', $subject->id)->where('status', 'active');
+        $notFound = 'Topic "'.$text.'" was not found for this subject. Add it under Question bank, Topics first.';
 
         if (count($parts) === 2) {
-            $category = (clone $base)->whereNull('parent_id')->whereRaw('lower(name) = ?', [mb_strtolower($parts[0])])->first();
-            $topic = $category === null ? null : (clone $base)->where('parent_id', $category->id)->whereRaw('lower(name) = ?', [mb_strtolower($parts[1])])->first();
+            $top = (clone $base)->whereNull('parent_id')->whereRaw('lower(name) = ?', [mb_strtolower($parts[0])])->first();
+            $sub = $top === null ? null : (clone $base)->where('parent_id', $top->id)->whereRaw('lower(name) = ?', [mb_strtolower($parts[1])])->first();
 
-            return $topic === null ? [null, $notFound] : [$topic->id, null];
+            return $sub === null ? [null, $notFound] : [$sub->id, null];
         }
 
         $matches = (clone $base)->whereRaw('lower(name) = ?', [mb_strtolower($parts[0] ?? $text)])->get();
 
         return match (true) {
             $matches->count() === 1 => [$matches->first()->id, null],
-            $matches->count() > 1 => [null, 'Topic "'.$text.'" matches more than one topic. Write it as "Category > Topic".'],
+            $matches->count() > 1 => [null, 'Topic "'.$text.'" matches more than one topic. Write it as "Topic > Subtopic".'],
             default => [null, $notFound],
         };
     }

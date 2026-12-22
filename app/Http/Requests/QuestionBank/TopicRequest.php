@@ -16,7 +16,7 @@ class TopicRequest extends FormRequest
     {
         return [
             'subject_id' => [$this->route('topic') === null ? 'required' : 'nullable', 'integer', 'exists:subjects,id'],
-            'parent_id' => ['nullable', 'integer', 'exists:question_topics,id'],
+            'parent_id' => ['nullable', 'integer', 'exists:topics,id'],
             'name' => ['required', 'string', 'max:120'],
         ];
     }

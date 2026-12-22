@@ -5,30 +5,42 @@
 @section('content')
     @php
         $editing = $question !== null;
-        $val = fn (string $key, $fallback = null) => old($key, $editing ? $fallback : ($defaults[$key] ?? $fallback));
-        $existingOptions = $editing ? $version->options->pluck('body', 'label')->all() : [];
-        $correctLabel = old('correct', $editing ? $version?->correctLabel() : null);
+        $H = \App\Domain\QuestionBank\Support\HtmlBasic::class;
         $Q = \App\Domain\QuestionBank\Models\Question::class;
+        $val = fn (string $key, $fallback = null) => old($key, $editing ? $fallback : ($defaults[$key] ?? $fallback));
+        $existingOptions = $editing ? $version->options->mapWithKeys(fn ($o) => [$o->position => $H::toText($o->content)])->all() : [];
+        $correctLetter = old('correct', $editing ? $version?->correctLetter() : null);
+        $frozen = $editing && ! $version->isDraft();
+        $mappingRows = old('mappings', $editing ? $question->mappings->map(fn ($m) => ['category_id' => $m->category_id, 'exam_year' => $m->exam_year, 'paper_reference' => $m->paper_reference])->all() : []);
     @endphp
 
     @include('questions._head')
 
-    @if ($editing && $question->currentVersionIsApproved())
-        <p class="alert alert--info" role="note"><i data-lucide="info" class="icon" aria-hidden="true"></i><span>This version is approved. If you change the text, options, answer or pictures, your changes are saved as a new version and the approved one stays in use until the new one is approved.</span></p>
+    @if ($frozen)
+        <p class="alert alert--info" role="note"><i data-lucide="info" class="icon" aria-hidden="true"></i><span>The current version is frozen. Saving here creates a new version, and the approved version stays in use until the new one is approved.</span></p>
     @endif
 
     <form method="POST" enctype="multipart/form-data" class="stack-lg" style="max-width: 52rem"
           action="{{ $editing ? route('questions.update', $question) : route('questions.store') }}"
-          x-data="{ subject: '{{ $val('subject_id', $question?->subject_id) }}' }">
+          x-data="{ subject: '{{ $val('subject_id', $question?->subject_id) }}', type: '{{ $val('question_type', $question?->question_type) }}' }">
         @csrf
         @if ($editing) @method('PUT') @endif
 
         <section class="card stack">
             <h2>1. The question</h2>
+            <div class="grid-2">
+                <div class="field">
+                    <label for="question_type">Type</label>
+                    <select id="question_type" name="question_type" x-model="type" required>
+                        @foreach ($Q::TYPES as $value => $text)<option value="{{ $value }}">{{ $text }}</option>@endforeach
+                    </select>
+                </div>
+                <x-field name="max_marks" label="Marks" type="number" :value="$val('max_marks', $version?->max_marks ? rtrim(rtrim((string) $version->max_marks, '0'), '.') : '1')" hint="For example 1, or 5 for a theory question." />
+            </div>
             <div class="field">
                 <label for="stem">Question text</label>
-                <textarea id="stem" name="stem" rows="4" required maxlength="5000" aria-describedby="stem-hint">{{ $val('stem', $version?->stem) }}</textarea>
-                <p class="hint" id="stem-hint">Plain text. Write formulas between dollar signs, for example <code>$x^2 + 3x = 0$</code>, or on their own line between double dollar signs. They work without an internet connection.</p>
+                <textarea id="stem" name="stem" rows="4" required maxlength="5000" aria-describedby="stem-hint">{{ $val('stem', $version ? $H::toText($version->stem) : null) }}</textarea>
+                <p class="hint" id="stem-hint">Plain text. A blank line starts a new paragraph. Write formulas between dollar signs, for example <code>$x^2 + 3x = 0$</code>. They work without an internet connection.</p>
                 @error('stem')<p class="error" role="alert">{{ $message }}</p>@enderror
             </div>
             <div class="q-preview" aria-live="polite"><span class="muted">Preview</span><div class="q-text" data-preview-for="stem"></div></div>
@@ -43,32 +55,32 @@
                 @error('stem_images.*')<p class="error" role="alert">{{ $message }}</p>@enderror
             </div>
 
-            @if ($editing && $version->media->where('slot', 'stem')->isNotEmpty())
+            @if ($editing && $version->media->where('role', 'stem')->isNotEmpty())
                 <div class="field">
                     <span class="label-like">Pictures on this question</span>
-                    @foreach ($version->media->where('slot', 'stem') as $media)
+                    @foreach ($version->media->where('role', 'stem') as $media)
                         <label class="q-media-edit"><input type="checkbox" name="remove_media[]" value="{{ $media->id }}"> Remove <img src="{{ route('questions.media', $media) }}" alt="{{ $media->alt_text ?? 'Picture without a description' }}" loading="lazy"></label>
                     @endforeach
                 </div>
             @endif
         </section>
 
-        <section class="card stack">
+        <section class="card stack" x-show="type === 'objective'">
             <h2>2. The options and the correct answer</h2>
             <p class="hint">Fill the options from the top. Use at least two, up to six. Choose the correct one.</p>
             @for ($i = 0; $i < 6; $i++)
-                @php($label = chr(65 + $i))
+                @php($letter = chr(65 + $i))
                 <div class="q-option-edit">
                     <div class="row" style="align-items: center; gap: 0.5rem">
-                        <input type="radio" id="correct-{{ $label }}" name="correct" value="{{ $label }}" @checked($correctLabel === $label) aria-label="Option {{ $label }} is correct">
-                        <label for="opt-{{ $i }}" style="flex: 1"><span class="q-label">{{ $label }}</span> Option {{ $label }}@if ($i >= 2) <span class="optional">(optional)</span>@endif</label>
+                        <input type="radio" id="correct-{{ $letter }}" name="correct" value="{{ $letter }}" @checked($correctLetter === $letter) aria-label="Option {{ $letter }} is correct">
+                        <label for="opt-{{ $i }}" style="flex: 1"><span class="q-label">{{ $letter }}</span> Option {{ $letter }}@if ($i >= 2) <span class="optional">(optional)</span>@endif</label>
                     </div>
-                    <textarea id="opt-{{ $i }}" name="options[{{ $i }}]" rows="2" maxlength="1000" @required($i < 2)>{{ old('options.'.$i, $existingOptions[$label] ?? '') }}</textarea>
+                    <textarea id="opt-{{ $i }}" name="options[{{ $i }}]" rows="2" maxlength="1000">{{ old('options.'.$i, $existingOptions[$i + 1] ?? '') }}</textarea>
                     <div class="q-text q-preview-small" data-preview-for="opt-{{ $i }}"></div>
-                    <input type="file" name="option_images[{{ $i }}]" accept="image/png,image/jpeg,image/webp" aria-label="Picture for option {{ $label }}">
-                    <input type="text" name="option_alt[{{ $i }}]" value="{{ old('option_alt.'.$i) }}" placeholder="Description of the picture for option {{ $label }}" maxlength="255" aria-label="Description of the picture for option {{ $label }}">
+                    <input type="file" name="option_images[{{ $i }}]" accept="image/png,image/jpeg,image/webp" aria-label="Picture for option {{ $letter }}">
+                    <input type="text" name="option_alt[{{ $i }}]" value="{{ old('option_alt.'.$i) }}" placeholder="Description of the picture for option {{ $letter }}" maxlength="255" aria-label="Description of the picture for option {{ $letter }}">
                     @if ($editing)
-                        @foreach ($version->media->where('slot', 'option:'.$label) as $media)
+                        @foreach ($version->media->where('role', 'option')->filter(fn ($m) => $version->options->firstWhere('id', $m->option_id)?->position === $i + 1) as $media)
                             <label class="q-media-edit"><input type="checkbox" name="remove_media[]" value="{{ $media->id }}"> Remove current picture <img src="{{ route('questions.media', $media) }}" alt="{{ $media->alt_text ?? 'Picture without a description' }}" loading="lazy"></label>
                         @endforeach
                     @endif
@@ -76,16 +88,36 @@
             @endfor
             @error('correct')<p class="error" role="alert">{{ $message }}</p>@enderror
             @error('options')<p class="error" role="alert">{{ $message }}</p>@enderror
+        </section>
 
+        <section class="card stack" x-show="type === 'theory'">
+            <h2>2. The expected answer</h2>
             <div class="field">
-                <label for="explanation">Explanation (optional)</label>
-                <textarea id="explanation" name="explanation" rows="3" maxlength="3000">{{ $val('explanation', $version?->explanation) }}</textarea>
-                <p class="hint">Shown with the answer after an examination, when your school allows it.</p>
+                <label for="expected_answer">Expected answer (optional)</label>
+                <textarea id="expected_answer" name="expected_answer" rows="4" maxlength="5000">{{ $val('expected_answer', $version?->answer?->expected_answer) }}</textarea>
+                <p class="hint">Only staff see this. It helps the person marking the answer.</p>
             </div>
         </section>
 
         <section class="card stack">
-            <h2>3. Where it belongs</h2>
+            <h2>3. Explanation (optional)</h2>
+            <div class="field">
+                <label for="explanation">Explanation</label>
+                <textarea id="explanation" name="explanation" rows="3" maxlength="3000">{{ $val('explanation', $version?->explanation?->explanation ? $H::toText($version->explanation->explanation) : null) }}</textarea>
+                <p class="hint">Shown with the answer after an examination, when your school allows it.</p>
+            </div>
+            <div class="field">
+                <label for="marking_guide">Marking guide</label>
+                <textarea id="marking_guide" name="marking_guide" rows="2" maxlength="3000">{{ $val('marking_guide', $version?->explanation?->marking_guide) }}</textarea>
+                <p class="hint">Only staff see this.</p>
+            </div>
+            @if ($editing)
+                <x-field name="change_note" label="What changed in this version" :value="$val('change_note', null)" />
+            @endif
+        </section>
+
+        <section class="card stack">
+            <h2>4. Where it belongs</h2>
             <div class="grid-2">
                 <div class="field">
                     <label for="subject_id">Subject</label>
@@ -97,7 +129,7 @@
                     @if ($subjects->isEmpty())<p class="hint">No subjects are available to you yet. Ask your administrator to assign you a subject.</p>@endif
                 </div>
                 <div class="field">
-                    <label for="topic_id">Category or topic (optional)</label>
+                    <label for="topic_id">Topic or subtopic (optional)</label>
                     <select id="topic_id" name="topic_id">
                         <option value="">No topic</option>
                         @foreach ($topics->groupBy('subject_id') as $subjectId => $group)
@@ -122,10 +154,27 @@
                     </select>
                 </div>
             </div>
+
+            <div class="field">
+                <span class="label-like">Past examinations (optional)</span>
+                <p class="hint">If this question appeared in an examination, say which one and the year.</p>
+                @for ($i = 0; $i < 3; $i++)
+                    <div class="grid-2" style="margin-top: 0.375rem">
+                        <select name="mappings[{{ $i }}][category_id]" aria-label="Examination {{ $i + 1 }}">
+                            <option value="">No examination</option>
+                            @foreach ($categories as $category)<option value="{{ $category->id }}" @selected((string) ($mappingRows[$i]['category_id'] ?? '') === (string) $category->id)>{{ $category->name }}</option>@endforeach
+                        </select>
+                        <div class="row">
+                            <input type="number" name="mappings[{{ $i }}][exam_year]" value="{{ $mappingRows[$i]['exam_year'] ?? '' }}" placeholder="Year" aria-label="Year {{ $i + 1 }}" style="max-width: 7rem">
+                            <input type="text" name="mappings[{{ $i }}][paper_reference]" value="{{ $mappingRows[$i]['paper_reference'] ?? '' }}" placeholder="Paper or question number" maxlength="80" aria-label="Paper reference {{ $i + 1 }}">
+                        </div>
+                    </div>
+                @endfor
+            </div>
         </section>
 
         <section class="card stack">
-            <h2>4. Where it came from</h2>
+            <h2>5. Where it came from</h2>
             <p class="hint">Rights decide whether a question may be shared in a release. If you are unsure, leave it as "Not yet checked".</p>
             <div class="grid-2">
                 <div class="field">
@@ -135,20 +184,20 @@
                     </select>
                 </div>
                 <div class="field">
-                    <label for="source_type">Source (optional)</label>
+                    <label for="source_type">Source</label>
                     <select id="source_type" name="source_type">
-                        <option value="">Not stated</option>
-                        @foreach ($Q::SOURCE_TYPES as $value => $text)<option value="{{ $value }}" @selected($val('source_type', $question?->source_type) === $value)>{{ $text }}</option>@endforeach
+                        @foreach ($Q::SOURCE_TYPES as $value => $text)<option value="{{ $value }}" @selected($val('source_type', $question?->source_type ?? 'teacher_authored') === $value)>{{ $text }}</option>@endforeach
                     </select>
                 </div>
-                <x-field name="source_reference" label="Source details" :value="$val('source_reference', $question?->source_reference)" hint="For example the examination name, book title or page." />
+                <x-field name="source_citation" label="Source details" :value="$val('source_citation', $question?->source_citation)" hint="For example the examination name, book title or page." />
                 <x-field name="source_year" label="Year" type="number" :value="$val('source_year', $question?->source_year)" />
-                <x-field name="author_name" label="Author credit" :value="$val('author_name', $question?->author_name)" />
+                <x-field name="contributor_name" label="Author credit" :value="$val('contributor_name', $question?->contributor_name)" />
+                <x-field name="rights_notes" label="Rights notes" :value="$val('rights_notes', $question?->rights_notes)" />
             </div>
         </section>
 
         <div class="row">
-            <button type="submit" class="btn btn-primary"><i data-lucide="save" class="icon" aria-hidden="true"></i><span>{{ $editing ? 'Save changes' : 'Save as draft' }}</span></button>
+            <button type="submit" class="btn btn-primary"><i data-lucide="save" class="icon" aria-hidden="true"></i><span>{{ $editing ? ($frozen ? 'Save as a new version' : 'Save changes') : 'Save as draft' }}</span></button>
             <a class="btn btn-secondary" href="{{ $editing ? route('questions.show', $question) : route('questions.index') }}">Cancel</a>
         </div>
     </form>

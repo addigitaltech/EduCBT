@@ -1,137 +1,180 @@
 <?php
 
+use App\Support\Profile\Profile;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /*
- * Question bank (Phase 3). These tables exist in BOTH profiles: the central platform
- * authors and reviews the shared bank, a school keeps its own questions and (from a later
- * phase) installs central releases. Options and answer keys are held in separate tables.
+ * Question bank (Part 3 of the approved ERD). One definition, two table prefixes: the central
+ * platform uses questions, question_versions ...; a school uses local_questions,
+ * local_question_versions ... Taxonomy tables (examination_categories, topics) are shared.
+ * The answer key is never joined into candidate-facing queries.
  */
 return new class extends Migration
 {
+    private function prefix(): string
+    {
+        return Profile::current()->isSchool() ? 'local_' : '';
+    }
+
     public function up(): void
     {
-        Schema::create('question_topics', function (Blueprint $table): void {
+        $p = $this->prefix();
+
+        Schema::create('examination_categories', function (Blueprint $table): void {
             $table->id();
             $table->char('uuid', 36)->unique();
-            $table->foreignId('subject_id')->constrained('subjects')->cascadeOnDelete();
-            // Two levels only: a category (no parent) and a topic inside it.
-            $table->foreignId('parent_id')->nullable()->constrained('question_topics')->nullOnDelete();
+            $table->string('name', 120)->unique();
+            $table->string('code', 24)->nullable()->unique();
+            $table->string('description', 255)->nullable();
+            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->string('status', 16)->default('active');
+            $table->timestamps();
+        });
+
+        Schema::create('topics', function (Blueprint $table): void {
+            $table->id();
+            $table->char('uuid', 36)->unique();
+            $table->foreignId('subject_id')->constrained('subjects')->restrictOnDelete();
+            // A subtopic points at its topic. Depth is limited to topic and subtopic.
+            $table->foreignId('parent_id')->nullable()->constrained('topics')->restrictOnDelete();
+            $table->unsignedBigInteger('parent_key')->default(0); // parent_id, or 0 for a top-level topic
             $table->string('name', 120);
             $table->unsignedSmallInteger('sort_order')->default(0);
             $table->string('status', 16)->default('active');
-            // "central" topics arrive from a release and are read-only in a school.
-            $table->string('origin', 16)->default('local');
-            $table->char('central_uuid', 36)->nullable()->unique();
             $table->timestamps();
 
-            $table->index(['subject_id', 'parent_id']);
+            $table->unique(['subject_id', 'parent_key', 'name']);
         });
 
-        Schema::create('questions', function (Blueprint $table): void {
+        Schema::create($p.'questions', function (Blueprint $table) use ($p): void {
             $table->id();
             $table->char('uuid', 36)->unique();
-            // "local" = written in this installation; "central" = arrived from the central bank.
-            $table->string('origin', 16)->default('local');
-            $table->char('forked_from_uuid', 36)->nullable()->index();
-            $table->foreignId('subject_id')->constrained('subjects');
-            $table->foreignId('topic_id')->nullable()->constrained('question_topics')->nullOnDelete();
-            $table->foreignId('education_level_id')->nullable()->constrained('education_levels')->nullOnDelete();
-            $table->string('question_type', 24)->default('single_choice');
-            $table->string('difficulty', 12)->default('medium');
-            $table->string('status', 20)->default('draft');
-            // Provenance and rights.
-            $table->string('rights_status', 24)->default('unknown');
-            $table->string('source_type', 24)->nullable();
-            $table->string('source_reference', 255)->nullable();
+            $table->string('origin', 24);                                   // central_authored, central_release, local
+            $table->foreignId('subject_id')->constrained('subjects')->restrictOnDelete();
+            $table->foreignId('education_level_id')->nullable()->constrained('education_levels')->restrictOnDelete();
+            $table->foreignId('topic_id')->nullable()->constrained('topics')->restrictOnDelete();
+            $table->string('question_type', 16)->default('objective');     // objective, theory
+            $table->string('difficulty', 16)->default('medium');
+            $table->string('status', 24)->default('draft');
+            $table->unsignedSmallInteger('current_version_no')->default(1);
+            $table->unsignedSmallInteger('published_version_no')->nullable();
+            $table->string('source_type', 24)->default('other');
+            $table->string('source_citation', 255)->nullable();
             $table->unsignedSmallInteger('source_year')->nullable();
-            $table->string('author_name', 120)->nullable();
-            // Not foreign keys on purpose: a question and its versions point at each other.
-            $table->unsignedBigInteger('current_version_id')->nullable()->index();
-            $table->unsignedBigInteger('approved_version_id')->nullable()->index();
+            $table->string('contributor_name', 160)->nullable();
+            $table->char('contributor_user_uuid', 36)->nullable();
+            $table->string('rights_status', 24)->default('unverified');
+            $table->text('rights_notes')->nullable();
+            $table->boolean('is_locked')->default(false);
+            $table->char('source_release_uuid', 36)->nullable();
+            $table->char('forked_from_uuid', 36)->nullable();
+            $table->unsignedSmallInteger('forked_from_version_no')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->foreignId('approved_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamps();
+
+            $table->index(['subject_id', 'education_level_id', 'topic_id', 'difficulty', 'status'], $p.'questions_filter_index');
+            $table->index(['status', 'updated_at'], $p.'questions_status_index');
+            $table->index(['source_type', 'source_year'], $p.'questions_source_index');
+            $table->index('origin', $p.'questions_origin_index');
+            $table->index('forked_from_uuid', $p.'questions_fork_index');
+        });
+
+        Schema::create($p.'question_versions', function (Blueprint $table) use ($p): void {
+            $table->id();
+            $table->char('uuid', 36)->unique();
+            $table->foreignId('question_id')->constrained($p.'questions')->restrictOnDelete();
+            $table->unsignedSmallInteger('version_no');
+            $table->mediumText('stem');
+            $table->string('content_format', 16)->default('html_basic');   // html_basic, html_math
+            $table->decimal('max_marks', 6, 2);
+            $table->string('status', 16)->default('draft');                // draft, submitted, approved, rejected, superseded, retired
+            $table->string('change_note', 255)->nullable();
+            $table->json('provenance_snapshot')->nullable();
+            $table->char('content_hash', 64)->nullable();
+            $table->timestamp('submitted_at')->nullable();
             $table->timestamp('approved_at')->nullable();
-            $table->timestamps();
-
-            $table->index(['subject_id', 'status']);
-            $table->index(['status', 'rights_status']);
-        });
-
-        Schema::create('question_versions', function (Blueprint $table): void {
-            $table->id();
-            $table->char('uuid', 36)->unique();
-            $table->foreignId('question_id')->constrained('questions')->cascadeOnDelete();
-            $table->unsignedInteger('version_number');
-            $table->text('stem');
-            $table->char('stem_hash', 64)->index();
-            $table->text('explanation')->nullable();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
-            $table->unique(['question_id', 'version_number']);
+            $table->unique(['question_id', 'version_no']);
+            $table->index('status');
         });
 
-        Schema::create('question_options', function (Blueprint $table): void {
+        Schema::create($p.'question_options', function (Blueprint $table) use ($p): void {
             $table->id();
-            $table->foreignId('version_id')->constrained('question_versions')->cascadeOnDelete();
-            $table->char('label', 1);
-            $table->text('body');
-            $table->unsignedSmallInteger('sort_order')->default(0);
+            $table->char('uuid', 36);
+            $table->foreignId('version_id')->constrained($p.'question_versions')->restrictOnDelete();
+            $table->unsignedSmallInteger('position');
+            $table->text('content');
+            $table->string('content_format', 16)->default('html_basic');
 
-            $table->unique(['version_id', 'label']);
+            $table->unique(['version_id', 'position']);
+            $table->unique(['version_id', 'uuid']);
+            $table->index('uuid');
         });
 
-        // The answer key is deliberately NOT a column on the question or its options.
-        Schema::create('question_answer_keys', function (Blueprint $table): void {
+        // Server-only. Never referenced by candidate-facing queries.
+        Schema::create($p.'question_answers', function (Blueprint $table) use ($p): void {
             $table->id();
-            $table->foreignId('version_id')->unique()->constrained('question_versions')->cascadeOnDelete();
-            $table->foreignId('option_id')->constrained('question_options')->cascadeOnDelete();
+            $table->foreignId('version_id')->constrained($p.'question_versions')->restrictOnDelete();
+            $table->foreignId('option_id')->nullable()->constrained($p.'question_options')->restrictOnDelete();
+            $table->mediumText('expected_answer')->nullable();
+            $table->json('rubric_json')->nullable();
+            $table->json('alternatives_json')->nullable();
+
+            $table->index('version_id');
         });
 
-        Schema::create('question_media', function (Blueprint $table): void {
+        Schema::create($p.'question_explanations', function (Blueprint $table) use ($p): void {
+            $table->id();
+            $table->foreignId('version_id')->unique()->constrained($p.'question_versions')->restrictOnDelete();
+            $table->mediumText('explanation')->nullable();
+            $table->text('marking_guide')->nullable();
+            $table->string('content_format', 16)->default('html_basic');
+        });
+
+        Schema::create($p.'question_media', function (Blueprint $table) use ($p): void {
             $table->id();
             $table->char('uuid', 36)->unique();
-            $table->foreignId('version_id')->constrained('question_versions')->cascadeOnDelete();
-            // "stem" or "option:A" .. "option:F".
-            $table->string('slot', 12);
-            $table->string('disk', 16)->default('local');
-            $table->string('path', 255);
-            $table->string('original_name', 255)->nullable();
-            $table->string('mime', 64);
-            $table->unsignedInteger('size');
+            $table->foreignId('version_id')->constrained($p.'question_versions')->restrictOnDelete();
+            $table->foreignId('option_id')->nullable()->constrained($p.'question_options')->restrictOnDelete();
+            $table->string('role', 16);                                     // stem, option, explanation
+            $table->string('kind', 16)->default('image');
+            $table->string('path', 255);                                    // private disk, never a public URL
+            $table->string('mime_type', 64);
+            $table->unsignedBigInteger('size_bytes');
             $table->char('sha256', 64);
             $table->string('alt_text', 255)->nullable();
+            $table->unsignedSmallInteger('position')->default(0);
             $table->timestamps();
 
-            $table->index(['version_id', 'slot']);
+            $table->index(['version_id', 'role']);
             $table->index('path');
         });
 
-        Schema::create('question_reviews', function (Blueprint $table): void {
+        Schema::create($p.'question_examination_mappings', function (Blueprint $table) use ($p): void {
             $table->id();
-            $table->foreignId('question_id')->constrained('questions')->cascadeOnDelete();
-            $table->foreignId('version_id')->nullable()->constrained('question_versions')->nullOnDelete();
-            $table->foreignId('actor_id')->nullable()->constrained('users')->nullOnDelete();
-            // submitted, approved, changes_requested
-            $table->string('decision', 20);
-            $table->text('note')->nullable();
-            $table->timestamp('decided_at');
+            $table->foreignId('question_id')->constrained($p.'questions')->restrictOnDelete();
+            $table->foreignId('category_id')->constrained('examination_categories')->restrictOnDelete();
+            $table->unsignedSmallInteger('exam_year')->nullable();
+            $table->string('paper_reference', 80)->nullable();
 
-            $table->index(['question_id', 'decided_at']);
+            $table->unique(['question_id', 'category_id', 'exam_year'], $p.'question_mapping_unique');
+            $table->index(['category_id', 'exam_year'], $p.'question_mapping_category_index');
         });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('question_reviews');
-        Schema::dropIfExists('question_media');
-        Schema::dropIfExists('question_answer_keys');
-        Schema::dropIfExists('question_options');
-        Schema::dropIfExists('question_versions');
-        Schema::dropIfExists('questions');
-        Schema::dropIfExists('question_topics');
+        $p = $this->prefix();
+
+        foreach (['question_examination_mappings', 'question_media', 'question_explanations', 'question_answers', 'question_options', 'question_versions', 'questions'] as $table) {
+            Schema::dropIfExists($p.$table);
+        }
+
+        Schema::dropIfExists('topics');
+        Schema::dropIfExists('examination_categories');
     }
 };

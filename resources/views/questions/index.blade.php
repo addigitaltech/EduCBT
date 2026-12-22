@@ -16,7 +16,7 @@
             </select>
         </div>
         <div class="field">
-            <label for="topic_id">Category or topic</label>
+            <label for="topic_id">Topic or subtopic</label>
             <select id="topic_id" name="topic_id">
                 <option value="">Any</option>
                 @foreach ($topics->groupBy('subject_id') as $subjectId => $group)
@@ -38,6 +38,20 @@
             <select id="difficulty" name="difficulty">
                 <option value="">Any</option>
                 @foreach (\App\Domain\QuestionBank\Models\Question::DIFFICULTIES as $value => $label)<option value="{{ $value }}" @selected(($filters['difficulty'] ?? '') === $value)>{{ $label }}</option>@endforeach
+            </select>
+        </div>
+        <div class="field">
+            <label for="type">Type</label>
+            <select id="type" name="type">
+                <option value="">Any</option>
+                @foreach (\App\Domain\QuestionBank\Models\Question::TYPES as $value => $label)<option value="{{ $value }}" @selected(($filters['type'] ?? '') === $value)>{{ $label }}</option>@endforeach
+            </select>
+        </div>
+        <div class="field">
+            <label for="category_id">Examination</label>
+            <select id="category_id" name="category_id">
+                <option value="">Any</option>
+                @foreach ($categories as $category)<option value="{{ $category->id }}" @selected((string) ($filters['category_id'] ?? '') === (string) $category->id)>{{ $category->name }}</option>@endforeach
             </select>
         </div>
         <div class="field">
@@ -80,13 +94,13 @@
                         @foreach ($questions as $question)
                             <tr>
                                 <td data-label="Question">
-                                    <div class="q-snippet" data-math>{{ \Illuminate\Support\Str::limit((string) $question->currentVersion?->stem, 140) }}</div>
-                                    <span class="sub">{{ \App\Domain\QuestionBank\Models\Question::DIFFICULTIES[$question->difficulty] ?? $question->difficulty }}@if ($question->isCentralOrigin()) · Central bank @endif</span>
+                                    <div class="q-snippet" data-math>{{ \App\Domain\QuestionBank\Support\HtmlBasic::snippet((string) $question->currentVersion?->stem) }}</div>
+                                    <span class="sub">{{ \App\Domain\QuestionBank\Models\Question::DIFFICULTIES[$question->difficulty] ?? $question->difficulty }}· {{ $question->isObjective() ? 'Objective' : 'Theory' }}@if ($question->is_locked) · Central bank @endif</span>
                                 </td>
                                 <td data-label="Subject and topic">{{ $question->subject->name }}<span class="sub">{{ $question->topic?->path() ?? 'No topic' }}</span></td>
                                 <td data-label="Status">
-                                    <span class="badge {{ match ($question->status) { 'approved' => 'badge--ok', 'in_review', 'changes_requested' => 'badge--warn', default => 'badge--neutral' } }}">{{ $question->statusLabel() }}</span>
-                                    @if ($question->approved_version_id !== null && ! $question->isRightsCleared())<span class="sub">Rights not cleared</span>@endif
+                                    <span class="badge {{ match ($question->status) { 'approved' => 'badge--ok', 'submitted', 'in_review', 'correction_requested' => 'badge--warn', default => 'badge--neutral' } }}">{{ $question->statusLabel() }}</span>
+                                    @if ($question->published_version_no !== null && ! $question->isRightsCleared())<span class="sub">Rights not cleared</span>@endif
                                 </td>
                                 <td data-label="Action"><a href="{{ route('questions.show', $question) }}">Open<span class="sr-only"> question</span></a></td>
                             </tr>

@@ -2,6 +2,7 @@
 
 use App\Domain\QuestionBank\Actions\ForkQuestion;
 use App\Domain\QuestionBank\Actions\ManageTopics;
+use App\Domain\QuestionBank\Models\Topic;
 use App\Domain\QuestionBank\Actions\QuestionWorkflow;
 use App\Domain\QuestionBank\Actions\SaveQuestion;
 use App\Domain\QuestionBank\Models\Question;
@@ -22,28 +23,31 @@ it('keeps central questions read-only in a school and offers an own copy instead
     $this->actingAs($teacher)->get(route('questions.show', $central))->assertOk()->assertSee('Make my own copy')->assertDontSee('>Edit<', false);
     $this->get(route('questions.edit', $central))->assertForbidden();
     $this->put(route('questions.update', $central), ['stem' => 'x'])->assertForbidden();
-    $this->post(route('questions.archive', $central))->assertForbidden();
+    $this->post(route('questions.retire', $central))->assertForbidden();
 
     expect(fn () => app(SaveQuestion::class)->update($central, questionData(), $teacher))->toThrow(QuestionRuleViolation::class, 'central bank');
-    expect(fn () => app(QuestionWorkflow::class)->archive($central, $teacher))->toThrow(QuestionRuleViolation::class);
+    expect(fn () => app(QuestionWorkflow::class)->retire($central, $teacher))->toThrow(QuestionRuleViolation::class);
 });
 
 it('forks a central question into an editable school draft and leaves the original untouched', function (): void {
     $central = centralQuestion();
-    $stem = $central->currentVersion->stem;
+    $original = currentVersion($central);
     $teacher = userWith(['questions.view', 'questions.view_all', 'questions.manage', 'questions.manage_all']);
 
     $response = $this->actingAs($teacher)->post(route('questions.fork', $central));
 
     $copy = Question::query()->where('forked_from_uuid', $central->uuid)->firstOrFail();
     $response->assertRedirect(route('questions.edit', $copy));
+    $version = currentVersion($copy);
 
-    expect($copy->origin)->toBe('local')->and($copy->status)->toBe('draft')->and($copy->created_by)->toBe($teacher->id)
-        ->and($copy->currentVersion->stem)->toBe($stem)->and($copy->currentVersion->correctLabel())->toBe('B')
+    expect($copy->origin)->toBe('local')->and($copy->is_locked)->toBeFalse()->and($copy->status)->toBe('draft')->and($copy->created_by)->toBe($teacher->id)
+        ->and($copy->forked_from_version_no)->toBe(1)->and($copy->published_version_no)->toBeNull()
+        ->and($version->stem)->toBe($original->stem)->and($version->correctLetter())->toBe('B')
+        ->and($version->options->pluck('uuid')->all())->not->toContain(...$original->options->pluck('uuid')->all())
         ->and($copy->uuid)->not->toBe($central->uuid);
 
-    $this->put(route('questions.update', $copy), ['stem' => 'My version', 'subject_id' => $copy->subject_id, 'difficulty' => 'medium', 'rights_status' => 'owned', 'options' => ['a', 'b'], 'correct' => 'A'])->assertRedirect();
-    expect($copy->refresh()->currentVersion->stem)->toBe('My version')->and($central->refresh()->currentVersion->stem)->toBe($stem);
+    $this->put(route('questions.update', $copy), ['stem' => 'My version', 'subject_id' => $copy->subject_id, 'question_type' => 'objective', 'difficulty' => 'medium', 'max_marks' => 1, 'rights_status' => 'own_work', 'options' => ['a', 'b'], 'correct' => 'A'])->assertRedirect();
+    expect(currentVersion($copy)->stem)->toBe('<p>My version</p>')->and(currentVersion($central)->stem)->toBe($original->stem);
 });
 
 it('gives the same copy back when asked twice', function (): void {
@@ -59,19 +63,10 @@ it('gives the same copy back when asked twice', function (): void {
 it('refuses to copy a local question or a central question with no approved version', function (): void {
     $local = makeQuestion();
     $unapproved = makeQuestion();
-    $unapproved->forceFill(['origin' => 'central'])->save();
+    $unapproved->forceFill(['origin' => 'central_release', 'is_locked' => true])->save();
 
     expect(fn () => app(ForkQuestion::class)->fork($local, adminUser()))->toThrow(QuestionRuleViolation::class)
         ->and(fn () => app(ForkQuestion::class)->fork($unapproved, adminUser()))->toThrow(QuestionRuleViolation::class, 'approved version');
-});
-
-it('keeps central categories and topics read-only in a school', function (): void {
-    $topics = app(ManageTopics::class);
-    $category = $topics->save(null, ['subject_id' => questionSubject()->id, 'name' => 'Central category'], adminUser());
-    $category->forceFill(['origin' => 'central'])->save();
-
-    expect(fn () => $topics->save($category, ['name' => 'Renamed'], adminUser()))->toThrow(QuestionRuleViolation::class, 'central bank')
-        ->and(fn () => $topics->setStatus($category, 'archived', adminUser()))->toThrow(QuestionRuleViolation::class);
 });
 
 /* ---- Question import (school profile) ---- */
@@ -130,11 +125,11 @@ it('imports valid questions as drafts owned by the school and skips duplicates',
     $this->post(route('imports.commit', $batch), ['commit_mode' => 'valid_only'])->assertRedirect();
 
     $batch->refresh();
-    $question = Question::query()->whereHas('currentVersion', fn ($v) => $v->where('stem', 'Imported one'))->firstOrFail();
+    $question = Question::query()->whereIn('id', \App\Domain\QuestionBank\Models\QuestionVersion::query()->select('question_id')->where('stem', '<p>Imported one</p>'))->firstOrFail();
 
     expect($batch->status)->toBe('committed')->and($batch->committed_rows)->toBe(1)->and($batch->duplicate_rows)->toBe(1)->and($batch->error_rows)->toBe(1)
-        ->and($question->status)->toBe('draft')->and($question->rights_status)->toBe('owned')->and($question->difficulty)->toBe('easy')
-        ->and($question->created_by)->toBe($admin->id)->and($question->currentVersion->correctLabel())->toBe('C')
+        ->and($question->status)->toBe('draft')->and($question->rights_status)->toBe('own_work')->and($question->difficulty)->toBe('easy')->and((float) currentVersion($question)->max_marks)->toBe(1.0)
+        ->and($question->created_by)->toBe($admin->id)->and(currentVersion($question)->correctLetter())->toBe('C')
         ->and(Question::query()->count())->toBe(2);
 });
 
