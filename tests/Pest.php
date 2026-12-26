@@ -212,3 +212,77 @@ function centralQuestion(): \App\Domain\QuestionBank\Models\Question
 
     return $question->refresh();
 }
+
+
+/*
+|--------------------------------------------------------------------------
+| Examination helpers (Phase 4, school profile)
+|--------------------------------------------------------------------------
+*/
+
+/** @param array<string, mixed> $overrides */
+function makeExam(array $overrides = []): \App\Domain\Exams\Models\Examination
+{
+    $session = \App\Domain\Academics\Models\AcademicSession::active() ?? activeSession();
+    $class = $overrides['class'] ?? \App\Domain\Academics\Models\SchoolClass::query()->first() ?? makeClass('JSS 1', ['A']);
+    unset($overrides['class']);
+    $category = \App\Domain\QuestionBank\Models\ExaminationCategory::query()->firstOrCreate(['name' => 'Internal'], ['code' => 'INT']);
+
+    return app(\App\Domain\Exams\Actions\SaveExamination::class)->handle(null, $overrides + [
+        'title' => 'Mathematics Test',
+        'category_id' => $category->id,
+        'session_id' => $session->id,
+        'term_id' => \App\Domain\Academics\Models\Term::active()->id,
+        'class_id' => $class->id,
+        'subject_id' => questionSubject()->id,
+        'selection_method' => 'manual',
+        'duration_minutes' => 30,
+        'feedback_policy' => 'none',
+    ], adminUser());
+}
+
+/**
+ * A published manual examination: N approved questions (the second option is always correct),
+ * M enrolled students, the whole class assigned.
+ *
+ * @param  array<string, mixed>  $exam  overrides for the examination itself
+ * @return array{exam: \App\Domain\Exams\Models\Examination, students: list<\App\Domain\School\Models\Student>, questions: list<\App\Domain\QuestionBank\Models\Question>}
+ */
+function publishedExam(array $exam = [], int $questions = 4, int $students = 2): array
+{
+    $subject = questionSubject();
+    $made = [];
+
+    for ($i = 1; $i <= $questions; $i++) {
+        $made[] = approvedQuestion(['subject_id' => $subject->id, 'stem' => "Question {$i} ".uniqid(), 'options' => ["wrong{$i}", "right{$i}", "other{$i}"], 'correct' => 'B']);
+    }
+
+    $e = makeExam($exam);
+    app(\App\Domain\Exams\Actions\ManageExamSelection::class)->addQuestions($e, array_map(fn ($q) => $q->id, $made), adminUser());
+
+    $arm = $e->schoolClass->arms()->first();
+    $enrolled = [];
+    for ($i = 0; $i < $students; $i++) {
+        $enrolled[] = enrolStudent(makeStudent(), $arm)->student;
+    }
+
+    app(\App\Domain\Exams\Actions\ManageExamCandidates::class)->saveSelection($e, ['mode' => 'class_arm', 'arm_ids' => []], adminUser());
+    app(\App\Domain\Exams\Actions\PublishExamination::class)->handle($e, adminUser());
+
+    return ['exam' => $e->refresh(), 'students' => $enrolled, 'questions' => $made];
+}
+
+/** The signed-in account of a student, made usable (new student accounts start inactive). */
+function studentUser(\App\Domain\School\Models\Student $student): User
+{
+    $user = $student->user()->firstOrFail();
+    $user->forceFill(['status' => 'active', 'must_change_password' => false])->save();
+
+    return $user;
+}
+
+/** The option uuid at a position of an attempt question snapshot. */
+function optionAt(\App\Domain\Exams\Models\ExamAttemptQuestion $q, string $content): string
+{
+    return collect($q->options_json)->first(fn ($o) => str_contains($o['content'], $content))['uuid'];
+}

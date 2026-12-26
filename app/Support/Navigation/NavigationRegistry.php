@@ -28,6 +28,14 @@ final class NavigationRegistry
             if ($user->canAny(['academics.view', 'academics.manage'])) {
                 $items[] = new NavItem('Academics', 'academics.sessions', 'book-open', ['academics.*']);
             }
+
+            if ($user->can('exams.view')) {
+                $items[] = new NavItem('Examinations', 'exams.index', 'clipboard-list', ['exams.*']);
+            }
+
+            if ($user->can('exams.take')) {
+                $items[] = new NavItem('My exams', 'student.exams', 'clipboard-check', ['student.*']);
+            }
         }
 
         if ($user->can('questions.view')) {

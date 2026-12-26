@@ -11,18 +11,19 @@ use App\Domain\School\Models\Student;
 use App\Domain\School\Support\SetupWizard;
 use App\Domain\System\Support\HealthChecker;
 use App\Http\Controllers\Controller;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, HealthChecker $checker, SetupWizard $wizard): View
+    public function __invoke(Request $request, HealthChecker $checker, SetupWizard $wizard): View|RedirectResponse
     {
         $user = $request->user();
 
-        // Students have their own simple home until the examination screens arrive.
+        // Students go straight to their examinations.
         if ($user->user_type === UserType::Student) {
-            return view('school.student-home', ['student' => Student::query()->where('user_id', $user->id)->first()]);
+            return redirect()->route('student.exams');
         }
 
         $checks = $checker->run();

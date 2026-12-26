@@ -18,3 +18,6 @@ if (config('profile.queue_via_scheduler')) {
 
 // Remove old import files and personal row data (school profile only; a no-op elsewhere).
 Schedule::command('imports:prune')->name('imports-prune')->dailyAt('02:30');
+
+// Hand in any exam attempt whose time ran out, even if the candidate's browser is gone (school profile only; a no-op elsewhere).
+Schedule::command('exams:sweep')->name('exams-sweep')->everyMinute()->withoutOverlapping(5);

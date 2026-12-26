@@ -3,6 +3,7 @@ import Alpine from 'alpinejs';
 import { createIcons, icons } from 'lucide';
 import 'katex/dist/katex.min.css';
 import renderMathInElement from 'katex/contrib/auto-render';
+import './exam.js';
 
 window.Alpine = Alpine;
 Alpine.start();

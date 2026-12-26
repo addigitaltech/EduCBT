@@ -3,12 +3,16 @@
 use App\Http\Controllers\School\AcademicsController;
 use App\Http\Controllers\School\ClassController;
 use App\Http\Controllers\School\CredentialController;
+use App\Http\Controllers\School\ExamController;
 use App\Http\Controllers\School\ImportController;
 use App\Http\Controllers\School\SchoolProfileController;
 use App\Http\Controllers\School\SetupController;
 use App\Http\Controllers\School\StaffController;
 use App\Http\Controllers\School\StudentController;
 use App\Http\Controllers\School\SubjectController;
+use App\Http\Controllers\Student\AttemptController;
+use App\Http\Controllers\Student\CompletionController;
+use App\Http\Controllers\Student\ExamController as StudentExamController;
 use App\Profiles\School\Http\DashboardController;
 use Illuminate\Support\Facades\Route;
 
@@ -114,4 +118,47 @@ Route::middleware(['auth', 'account.active', 'password.changed'])->group(functio
         Route::get('/{kind}/template', [ImportController::class, 'template'])->whereIn('kind', ['students', 'staff', 'questions'])->name('imports.template');
         Route::post('/{kind}', [ImportController::class, 'store'])->whereIn('kind', ['students', 'staff', 'questions'])->name('imports.store');
     });
+});
+
+// ---- Examinations: the officer's side ---------------------------------------------------
+Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('exams')->group(function (): void {
+    Route::get('/', [ExamController::class, 'index'])->middleware('can:exams.view')->name('exams.index');
+    Route::get('/create', [ExamController::class, 'create'])->middleware('can:exams.manage')->name('exams.create');
+    Route::post('/', [ExamController::class, 'store'])->middleware('can:exams.manage')->name('exams.store');
+
+    Route::get('/{exam}', [ExamController::class, 'show'])->middleware('can:exams.view')->name('exams.show');
+    Route::put('/{exam}', [ExamController::class, 'update'])->middleware('can:exams.manage')->name('exams.update');
+    Route::delete('/{exam}', [ExamController::class, 'destroy'])->middleware('can:exams.manage')->name('exams.destroy');
+    Route::get('/{exam}/setup/{step}', [ExamController::class, 'setup'])->middleware('can:exams.manage')->name('exams.setup');
+    Route::post('/{exam}/questions', [ExamController::class, 'addQuestions'])->middleware('can:exams.manage')->name('exams.questions.add');
+    Route::delete('/{exam}/questions/{row}', [ExamController::class, 'removeQuestion'])->middleware('can:exams.manage')->name('exams.questions.remove');
+    Route::put('/{exam}/questions/{row}', [ExamController::class, 'setMarks'])->middleware('can:exams.manage')->name('exams.questions.marks');
+    Route::post('/{exam}/blueprint', [ExamController::class, 'saveBlueprint'])->middleware('can:exams.manage')->name('exams.blueprint');
+    Route::post('/{exam}/candidates', [ExamController::class, 'saveCandidates'])->middleware('can:exams.manage')->name('exams.candidates');
+    Route::post('/{exam}/publish', [ExamController::class, 'publish'])->middleware('can:exams.manage')->name('exams.publish');
+    Route::post('/{exam}/archive', [ExamController::class, 'archive'])->middleware('can:exams.manage')->name('exams.archive');
+
+    Route::post('/{exam}/end', [ExamController::class, 'end'])->middleware('can:exams.monitor')->name('exams.end');
+    Route::post('/{exam}/assignments/{assignment}/extend', [ExamController::class, 'extend'])->middleware('can:exams.monitor')->name('exams.extend');
+    Route::post('/{exam}/attempts/{attempt}/end', [ExamController::class, 'endAttempt'])->middleware('can:exams.monitor')->name('exams.attempts.end');
+    Route::post('/{exam}/attempts/{attempt}/void', [ExamController::class, 'voidAttempt'])->middleware('can:exams.monitor')->name('exams.attempts.void');
+    Route::post('/{exam}/candidates/add', [ExamController::class, 'addCandidate'])->middleware('can:exams.monitor')->name('exams.candidates.add');
+
+    Route::get('/{exam}/results', [ExamController::class, 'results'])->middleware('can:exams.results')->name('exams.results');
+    Route::get('/{exam}/results/export', [ExamController::class, 'exportResults'])->middleware('can:exams.results')->name('exams.results.export');
+});
+
+// ---- Examinations: the student's side -----------------------------------------------------
+Route::middleware(['auth', 'account.active', 'password.changed', 'can:exams.take'])->prefix('student')->group(function (): void {
+    Route::get('/exams', [StudentExamController::class, 'index'])->name('student.exams');
+    Route::get('/exams/{exam}', [StudentExamController::class, 'show'])->name('student.exams.show');
+    Route::post('/exams/{exam}/start', [StudentExamController::class, 'start'])->name('student.exams.start');
+
+    Route::get('/attempts/{attempt}', [AttemptController::class, 'take'])->name('student.attempts.take');
+    Route::get('/attempts/{attempt}/state', [AttemptController::class, 'state'])->name('student.attempts.state');
+    Route::put('/attempts/{attempt}/answers/{question}', [AttemptController::class, 'answer'])->name('student.attempts.answer');
+    Route::post('/attempts/{attempt}/events', [AttemptController::class, 'event'])->name('student.attempts.event');
+    Route::post('/attempts/{attempt}/submit', [AttemptController::class, 'submit'])->name('student.attempts.submit');
+    Route::get('/attempts/{attempt}/media/{uuid}', [AttemptController::class, 'media'])->name('student.attempts.media');
+    Route::get('/attempts/{attempt}/complete', CompletionController::class)->name('student.attempts.complete');
 });

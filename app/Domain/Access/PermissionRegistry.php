@@ -50,6 +50,12 @@ final class PermissionRegistry
             'questions.export' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Download questions with their answers as a file'],
             'questions.import' => ['scope' => 'school', 'group' => 'Question bank', 'description' => 'Import questions from a file'],
             'topics.manage' => ['scope' => 'shared', 'group' => 'Question bank', 'description' => 'Add and change categories and topics'],
+            // Examinations (Phase 4, school profile).
+            'exams.view' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'See examinations and their setup'],
+            'exams.manage' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'Create, set up, publish, end and archive examinations'],
+            'exams.monitor' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'Watch a running examination, give extra time, end or void an attempt'],
+            'exams.results' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'See examination results and download them'],
+            'exams.take' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'Sit examinations assigned to you (students)'],
             'taxonomy.manage' => ['scope' => 'central', 'group' => 'Question bank', 'description' => 'Add and change subjects and education levels'],
         ];
     }

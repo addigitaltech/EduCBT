@@ -47,3 +47,13 @@ it('has the question bank tables and routes in both profiles, and the taxonomy s
         ->and(Route::has('taxonomy.index'))->toBe(Profile::current()->isCentral())
         ->and(Route::has('questions.fork'))->toBeTrue();
 });
+
+it('has the examination tables and routes only in the school profile', function (): void {
+    $tables = ['examinations', 'exam_blueprints', 'exam_blueprint_topics', 'exam_blueprint_difficulties', 'exam_questions', 'exam_assignments', 'exam_attempts', 'exam_attempt_questions', 'exam_attempt_keys', 'student_answers', 'student_answer_files', 'exam_activity_logs', 'exam_results'];
+
+    foreach ($tables as $table) {
+        expect(\Illuminate\Support\Facades\Schema::hasTable($table))->toBe(Profile::current()->isSchool());
+    }
+
+    expect(Route::has('exams.index'))->toBe(Profile::current()->isSchool())->and(Route::has('student.exams'))->toBe(Profile::current()->isSchool());
+});

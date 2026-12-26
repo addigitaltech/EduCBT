@@ -217,3 +217,21 @@ details.panel > .panel__body { padding: 1rem; }
 .q-html p:last-child { margin-bottom: 0; }
 .q-html ul, .q-html ol { margin: 0 0 0.5rem; padding-left: 1.25rem; }
 .q-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- Phase 4: taking an exam ---------- */
+.exam-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--line); margin-bottom: 1rem; position: sticky; top: 0; background: var(--bg, #fff); z-index: 5; }
+.exam-bar__right { display: flex; align-items: center; gap: 1rem; }
+.exam-timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.25rem; padding: 0.25rem 0.625rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.exam-timer.is-low { color: #8a1c1c; border-color: #e0a3a3; background: #fdecec; }
+.exam-layout { display: grid; grid-template-columns: 14rem 1fr; gap: 1rem; align-items: start; }
+.exam-nav { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.exam-nav button { min-width: 2.5rem; min-height: 2.5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-weight: 600; cursor: pointer; }
+.exam-nav button.is-answered { background: #e3f1e8; border-color: #b7dfc4; }
+.exam-nav button.is-flagged { outline: 2px solid #c9871c; }
+.exam-nav button[aria-current="true"] { background: #1f3a68; color: #fff; border-color: #1f3a68; }
+.exam-question { min-height: 14rem; }
+.exam-choice { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 0.5rem; cursor: pointer; background: var(--surface); }
+.exam-choice input { margin-top: 0.3rem; }
+.exam-choice.is-selected { border-color: #1f3a68; background: #eef3fb; }
+.exam-footer { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; position: sticky; bottom: 0; padding: 0.625rem 0; background: var(--bg, #fff); border-top: 1px solid var(--line); }
+@media (max-width: 40rem) { .exam-layout { grid-template-columns: 1fr; } }
