@@ -114,7 +114,7 @@ it('keeps students out of staff areas and shows them a simple home', function ()
 
     $this->actingAs($student->user->fresh());
 
-    $this->get('/')->assertOk()->assertSee('Welcome');
+    $this->get('/')->assertRedirect(route('student.exams'));
     foreach (['/students', '/staff', '/academics/sessions', '/settings/users', '/settings/school', '/setup/profile', '/imports/students/create', '/students/credentials'] as $uri) {
         $this->get($uri)->assertForbidden();
     }

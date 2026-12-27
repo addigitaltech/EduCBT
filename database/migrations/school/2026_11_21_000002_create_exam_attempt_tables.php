@@ -20,8 +20,8 @@ return new class extends Migration
             $table->foreignId('assignment_id')->constrained('exam_assignments')->restrictOnDelete();
             $table->unsignedTinyInteger('attempt_no')->default(1);
             $table->string('status', 24)->default('in_progress');    // in_progress, submitted, auto_submitted, ended_by_officer, void
-            $table->timestamp('started_at', 3);
-            $table->timestamp('deadline_at', 3);
+            $table->dateTime('started_at', 3);
+            $table->dateTime('deadline_at', 3);
             $table->timestamp('submitted_at', 3)->nullable();
             $table->string('submit_reason', 16)->nullable();          // candidate, timeout, officer, system
             $table->string('marking_status', 24)->default('pending'); // pending, objective_done, awaiting_theory, complete, failed
@@ -102,7 +102,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('attempt_id')->constrained('exam_attempts')->restrictOnDelete();
             $table->char('client_event_id', 36)->nullable();
-            $table->timestamp('occurred_at', 6);
+            $table->dateTime('occurred_at', 6);
             $table->timestamp('client_time')->nullable();
             $table->string('event_type', 32);
             $table->json('payload_json')->nullable();

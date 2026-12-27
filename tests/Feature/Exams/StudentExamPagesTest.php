@@ -16,7 +16,7 @@ beforeEach(function (): void {
 function browser(object $test, Student $student, ?string $sid = null): string
 {
     $sid ??= Str::random(40);
-    $test->actingAs(studentUser($student))->withCookie(config('session.cookie'), $sid);
+    $test->actingAs(studentUser($student))->withCredentials()->withCookie(config('session.cookie'), $sid);
 
     return $sid;
 }
