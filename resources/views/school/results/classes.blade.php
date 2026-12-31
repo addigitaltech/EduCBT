@@ -19,6 +19,9 @@
         @forelse ($versions as $version)
             <li>
                 {{ $classes[$version->class_id] ?? '' }} · {{ $terms[$version->term_id] ?? '' }} · version {{ $version->version_no }} ({{ $version->status }})
+                @if ($version->status !== 'approved' && auth()->user()->can('results.review'))
+                    <a href="{{ route('results.remarks', $version->id) }}">Ratings and remarks</a>
+                @endif
                 @if ($version->status === 'approved')
                     <a href="{{ route('results.cards', $version->id) }}">Report cards</a>
                 @elseif (auth()->user()->can('results.approve'))

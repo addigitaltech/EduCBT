@@ -171,12 +171,15 @@ Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('resul
         Route::post('/sheets/{sheet}/review', 'review')->name('results.sheets.review');
     });
     Route::get('/sheets/{sheet}', 'show')->whereNumber('sheet')->name('results.sheets.show')->middleware('can:results.view');
+    Route::post('/sheets/{sheet}/import', 'import')->whereNumber('sheet')->name('results.sheets.import')->middleware('can:results.enter');
     Route::put('/sheets/{sheet}', 'update')->whereNumber('sheet')->name('results.sheets.update')->middleware('can:results.enter');
 });
 
 Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('class-results')->controller(\App\Http\Controllers\School\ClassResultController::class)->group(function (): void {
     Route::get('/', 'index')->name('results.classes')->middleware('can:results.view');
     Route::post('/', 'compute')->middleware('can:results.review')->name('results.compute');
+    Route::get('/{version}/remarks', 'remarks')->whereNumber('version')->middleware('can:results.review')->name('results.remarks');
+    Route::put('/{version}/remarks', 'saveRemarks')->whereNumber('version')->middleware('can:results.review')->name('results.remarks.save');
     Route::post('/{version}/approve', 'approve')->middleware('can:results.approve')->name('results.approve');
     Route::get('/{version}/report-cards', 'cards')->whereNumber('version')->name('results.cards')->middleware('can:results.view');
 });

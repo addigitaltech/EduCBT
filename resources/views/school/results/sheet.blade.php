@@ -9,6 +9,15 @@
     @if (session('status'))<p>{{ session('status') }}</p>@endif
     @foreach ($errors->all() as $error)<p role="alert">{{ $error }}</p>@endforeach
 
+    @if ($editable && $exams->isNotEmpty())
+        <form method="post" action="{{ route('results.sheets.import', $sheet->id) }}">
+            @csrf
+            <select name="exam_id">@foreach ($exams as $id => $title)<option value="{{ $id }}">{{ $title }}</option>@endforeach</select>
+            <button>Import CBT scores</button>
+            <p>Imported scores replace what is already entered for those students.</p>
+        </form>
+    @endif
+
     <form method="post" action="{{ route('results.sheets.update', $sheet->id) }}">
         @csrf @method('put')
         <div style="overflow-x:auto">
@@ -31,7 +40,7 @@
             </table>
         </div>
         @if ($editable)
-            <button>Save</button> <button name="submit" value="1">Save and submit</button>
+            <button>Save</button> @if ($canSubmit)<button name="submit" value="1">Save and submit</button>@else<p>The exam officer submits this sheet once every arm is entered.</p>@endif
         @endif
     </form>
 

@@ -59,7 +59,9 @@ class ScoreSheetController extends Controller
 
         return view('school.results.sheet', [
             'sheet' => $record,
-            'students' => $this->data->students($record),
+            'students' => $this->data->studentsFor($record, $request->user()),
+            'canSubmit' => ! $this->data->armLimited($record, $request->user()),
+            'exams' => $this->data->examsFor($record),
             'entries' => $this->data->entries($sheet),
             'editable' => $request->user()->can('results.enter') && in_array($record->status, ['draft', 'returned'], true),
         ]);
@@ -75,6 +77,10 @@ class ScoreSheetController extends Controller
             'rows.*.status' => 'required|in:entered,absent,excused',
         ])['rows'];
 
+        $allowed = $this->data->studentsFor($record, $request->user())->pluck('id')->all();
+        abort_if(array_diff(array_keys($rows), $allowed) !== [], 403);
+        abort_if($request->boolean('submit') && $this->data->armLimited($record, $request->user()), 403);
+
         try {
             $this->data->saveScores($record->id, $rows, $request->boolean('submit') ? $request->user()->id : null);
         } catch (DomainException $e) {
@@ -82,6 +88,21 @@ class ScoreSheetController extends Controller
         }
 
         return back()->with('status', 'Scores saved.');
+    }
+
+    public function import(Request $request, int $sheet): RedirectResponse
+    {
+        $record = $this->find($request, $sheet);
+        $examId = (int) $request->validate(['exam_id' => 'required|integer'])['exam_id'];
+        abort_unless($this->data->examsFor($record)->has($examId), 404);
+
+        try {
+            $count = $this->data->importExam($record, $examId, $request->user());
+        } catch (DomainException $e) {
+            return back()->withErrors(['exam_id' => $e->getMessage()]);
+        }
+
+        return back()->with('status', "Imported {$count['imported']} scores. {$count['skipped']} students had no completed result.");
     }
 
     public function review(Request $request, ResultWorkflow $workflow, int $sheet): RedirectResponse

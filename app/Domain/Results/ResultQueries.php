@@ -56,6 +56,134 @@ final class ResultQueries
         });
     }
 
+    /** Examinations for the same term, class and subject as the sheet. */
+    /** True when the person teaches this subject only in particular arms of the class. */
+    public function armLimited(object $sheet, User $user): bool
+    {
+        $arms = $this->arms($sheet, $user);
+
+        return ! $user->can('results.review') && ! $arms->contains(null);
+    }
+
+    private function arms(object $sheet, User $user): Collection
+    {
+        return DB::table('teaching_assignments as t')->join('staff_profiles as p', 'p.id', '=', 't.staff_id')
+            ->where(['p.user_id' => $user->id, 't.kind' => 'subject_teacher', 't.session_id' => $sheet->session_id, 't.class_id' => $sheet->class_id, 't.subject_id' => $sheet->subject_id])
+            ->pluck('t.arm_id');
+    }
+
+    /** The students this person may score. */
+    public function studentsFor(object $sheet, User $user): Collection
+    {
+        $students = $this->students($sheet);
+        if (! $this->armLimited($sheet, $user)) {
+            return $students;
+        }
+        $allowed = DB::table('student_enrollments')->whereIn('arm_id', $this->arms($sheet, $user)->all())->pluck('id')->flip();
+
+        return $students->filter(fn (object $s): bool => $allowed->has($s->id))->values();
+    }
+
+    public function examsFor(object $sheet): Collection
+    {
+        return DB::table('examinations')
+            ->where(['term_id' => $sheet->term_id, 'class_id' => $sheet->class_id, 'subject_id' => $sheet->subject_id])
+            ->whereIn('status', ['published', 'ended'])->orderByDesc('id')->pluck('title', 'id');
+    }
+
+    /**
+     * Copies each student's latest attempt, scaled to the component's maximum.
+     * Students without a fully marked result are left untouched, never scored zero.
+     *
+     * @return array{imported: int, skipped: int}
+     */
+    public function importExam(object $sheet, int $examId, User $user): array
+    {
+        return DB::transaction(function () use ($sheet, $examId, $user): array {
+            $latest = DB::table('exam_attempts')->where('exam_id', $examId)->where('status', '!=', 'void')
+                ->orderBy('attempt_no')->get(['id', 'student_id'])->keyBy('student_id');
+            $results = DB::table('exam_results')->whereIn('attempt_id', $latest->pluck('id'))
+                ->where(['current_flag' => 1, 'status' => 'complete'])->get()->keyBy('attempt_id');
+            $students = DB::table('student_enrollments')
+                ->where(['class_id' => $sheet->class_id, 'session_id' => $sheet->session_id, 'status' => 'active'])
+                ->whereIn('id', $this->studentsFor($sheet, $user)->pluck('id')->all())
+                ->pluck('student_id', 'id');
+
+            $imported = 0;
+            foreach ($students as $enrolment => $student) {
+                $result = $results->get($latest->get($student)?->id);
+                if ($result === null || $result->total_score === null || (float) $result->total_marks <= 0) {
+                    continue;
+                }
+                $score = round((float) $result->total_score / (float) $result->total_marks * (float) $sheet->max_mark, 2);
+                $this->workflow->saveScore($sheet->id, (int) $enrolment, max(0.0, $score));
+                $imported++;
+            }
+
+            return ['imported' => $imported, 'skipped' => $students->count() - $imported];
+        });
+    }
+
+    public const TRAITS = ['punctuality' => 'Punctuality', 'neatness' => 'Neatness', 'conduct' => 'Conduct', 'participation' => 'Participation'];
+
+    public function remarks(int $termId): Collection
+    {
+        return DB::table('term_remarks')->where('term_id', $termId)->get()->keyBy('enrolment_id');
+    }
+
+    /** @param array<int|string, array<string, mixed>> $rows */
+    public function saveRemarks(int $termId, array $rows): void
+    {
+        DB::transaction(function () use ($termId, $rows): void {
+            foreach ($rows as $enrolment => $row) {
+                DB::table('term_remarks')->updateOrInsert(['term_id' => $termId, 'enrolment_id' => (int) $enrolment], [
+                    'teacher_remark' => $row['teacher_remark'] ?? null,
+                    'principal_remark' => $row['principal_remark'] ?? null,
+                    'ratings' => json_encode(array_filter($row['ratings'] ?? [])),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+    }
+
+    public function hasApproved(object $version): bool
+    {
+        return DB::table('result_versions')->where(['term_id' => $version->term_id, 'class_id' => $version->class_id, 'status' => 'approved'])->exists();
+    }
+
+    /**
+     * Means over this and earlier terms of the session, from the latest approved version of each.
+     *
+     * @return array<int|string, array{average: ?float, subjects: array<int|string, float>}>
+     */
+    public function cumulative(object $version): array
+    {
+        $current = DB::table('terms')->find($version->term_id);
+        $terms = DB::table('terms')->where('session_id', $current?->session_id)->where('sequence', '<=', $current?->sequence)->pluck('id');
+        $versions = DB::table('result_versions')->where(['class_id' => $version->class_id, 'status' => 'approved'])
+            ->whereIn('term_id', $terms)->orderBy('version_no')->get()->keyBy('term_id');
+
+        $marks = [];
+        foreach ($versions as $record) {
+            foreach (json_decode($record->rows, true) as $enrolment => $row) {
+                if ($row['average'] !== null) {
+                    $marks[$enrolment]['average'][] = $row['average'];
+                }
+                foreach ($row['subjects'] as $subject => $result) {
+                    if ($result['percent'] !== null) {
+                        $marks[$enrolment]['subjects'][$subject][] = $result['percent'];
+                    }
+                }
+            }
+        }
+        $mean = fn (array $values): float => round(array_sum($values) / count($values), 2);
+
+        return array_map(fn (array $m): array => [
+            'average' => isset($m['average']) ? $mean($m['average']) : null,
+            'subjects' => array_map($mean, $m['subjects'] ?? []),
+        ], $marks);
+    }
+
     public function versions(): \Illuminate\Contracts\Pagination\LengthAwarePaginator
     {
         return DB::table('result_versions')->orderByDesc('id')->paginate(30);

@@ -18,24 +18,28 @@
 <body>
 @foreach ($students as $student)
     @php($row = $rows[$student->id])
+    @php($saved = $remarks->get($student->id))
+    @php($ratings = json_decode($saved->ratings ?? '[]', true))
     <div class="sheet">
         <h1>{{ config('app.name') }}</h1>
         <h2>Student Academic Result</h2>
         <p><b>{{ $student->last_name }} {{ $student->first_name }}</b> · {{ $student->admission_no }} · {{ $class }} · {{ $term }}</p>
-        <p>Average: <b>{{ $row['average'] ?? 'Incomplete' }}</b> · Position: <b>{{ $row['position'] ?? '—' }}</b></p>
+        <p>Average: <b>{{ $row['average'] ?? 'Incomplete' }}</b> · Position: <b>{{ $row['position'] ?? '—' }}</b> · Cumulative average: <b>{{ $cumulative[$student->id]['average'] ?? '—' }}</b></p>
         <table>
-            <tr><th>Subject</th>@foreach ($components as $name)<th>{{ $name }}</th>@endforeach<th>Percent</th><th>Grade</th></tr>
+            <tr><th>Subject</th>@foreach ($components as $name)<th>{{ $name }}</th>@endforeach<th>Percent</th><th>Cumulative</th><th>Grade</th></tr>
             @foreach ($row['subjects'] as $id => $subject)
                 <tr>
                     <td>{{ $subjects[$id] ?? '' }}</td>
                     @foreach ($components as $code => $name)<td>{{ $subject['scores'][$code] ?? '—' }}</td>@endforeach
                     <td>{{ $subject['percent'] ?? '—' }}</td>
+                    <td>{{ $cumulative[$student->id]['subjects'][$id] ?? '—' }}</td>
                     <td>{{ $subject['grade'] ?? '—' }}</td>
                 </tr>
             @endforeach
         </table>
-        <p>Class teacher’s remark: ____________________________</p>
-        <p>Principal’s remark: ______________________________</p>
+        <p>@foreach ($traits as $key => $label){{ $label }}: <b>{{ $ratings[$key] ?? '—' }}</b>/5 &nbsp; @endforeach</p>
+        <p>Class teacher’s remark: {{ $saved->teacher_remark ?? '' }}</p>
+        <p>Principal’s remark: {{ $saved->principal_remark ?? '' }}</p>
         <div class="sign"><span>Class teacher</span><span>Principal</span></div>
     </div>
 @endforeach

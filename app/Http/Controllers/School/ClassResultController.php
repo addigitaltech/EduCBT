@@ -52,6 +52,35 @@ class ClassResultController extends Controller
         return back();
     }
 
+    public function remarks(int $version): View
+    {
+        $record = $this->data->version($version) ?? abort(404);
+        abort_if($this->data->hasApproved($record), 409, 'Remarks are locked after approval.');
+
+        return view('school.results.remarks', [
+            'version' => $record,
+            'students' => $this->data->cardStudents(array_keys(json_decode($record->rows, true))),
+            'remarks' => $this->data->remarks($record->term_id),
+            'traits' => ResultQueries::TRAITS,
+        ]);
+    }
+
+    public function saveRemarks(Request $request, int $version): RedirectResponse
+    {
+        $record = $this->data->version($version) ?? abort(404);
+        abort_if($this->data->hasApproved($record), 409, 'Remarks are locked after approval.');
+        $rows = $request->validate([
+            'rows' => 'required|array',
+            'rows.*.teacher_remark' => 'nullable|string|max:255',
+            'rows.*.principal_remark' => 'nullable|string|max:255',
+            'rows.*.ratings.*' => 'nullable|integer|between:1,5',
+        ])['rows'];
+        abort_if(array_diff(array_keys($rows), array_keys(json_decode($record->rows, true))) !== [], 403);
+        $this->data->saveRemarks($record->term_id, $rows);
+
+        return back()->with('status', 'Remarks saved.');
+    }
+
     /** Printable report cards, from an approved version only. */
     public function cards(Request $request, int $version): View
     {
@@ -62,6 +91,9 @@ class ClassResultController extends Controller
 
         return view('school.results.cards', [
             'rows' => $rows,
+            'remarks' => $this->data->remarks($record->term_id),
+            'traits' => ResultQueries::TRAITS,
+            'cumulative' => $this->data->cumulative($record),
             'students' => $this->data->cardStudents(array_keys($rows)),
             'subjects' => $this->data->names('subjects'),
             'components' => $this->data->components(),
