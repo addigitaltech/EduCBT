@@ -162,3 +162,14 @@ Route::middleware(['auth', 'account.active', 'password.changed', 'can:exams.take
     Route::get('/attempts/{attempt}/media/{uuid}', [AttemptController::class, 'media'])->name('student.attempts.media');
     Route::get('/attempts/{attempt}/complete', CompletionController::class)->name('student.attempts.complete');
 });
+
+Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('results')->controller(\App\Http\Controllers\School\ScoreSheetController::class)->group(function (): void {
+    Route::get('/', 'index')->name('results.index');
+    Route::middleware('can:results.review')->group(function (): void {
+        Route::post('/components', 'component')->name('results.components.store');
+        Route::post('/sheets', 'store')->name('results.sheets.store');
+        Route::post('/sheets/{sheet}/review', 'review')->name('results.sheets.review');
+    });
+    Route::get('/sheets/{sheet}', 'show')->whereNumber('sheet')->name('results.sheets.show');
+    Route::put('/sheets/{sheet}', 'update')->whereNumber('sheet')->name('results.sheets.update');
+});
