@@ -58,6 +58,7 @@ final class PermissionRegistry
             'exams.take' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'Sit examinations assigned to you (students)'],
             'results.enter' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Enter and submit scores for assigned subjects'],
             'results.review' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Set up score sheets, then approve or return them'],
+            'results.approve' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Approve computed class results'],
             'taxonomy.manage' => ['scope' => 'central', 'group' => 'Question bank', 'description' => 'Add and change subjects and education levels'],
         ];
     }

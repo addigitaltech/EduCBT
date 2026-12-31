@@ -173,3 +173,10 @@ Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('resul
     Route::get('/sheets/{sheet}', 'show')->whereNumber('sheet')->name('results.sheets.show');
     Route::put('/sheets/{sheet}', 'update')->whereNumber('sheet')->name('results.sheets.update');
 });
+
+Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('class-results')->controller(\App\Http\Controllers\School\ClassResultController::class)->group(function (): void {
+    Route::get('/', 'index')->name('results.classes');
+    Route::post('/', 'compute')->middleware('can:results.review')->name('results.compute');
+    Route::post('/{version}/approve', 'approve')->middleware('can:results.approve')->name('results.approve');
+    Route::get('/{version}/report-cards', 'cards')->whereNumber('version')->name('results.cards');
+});

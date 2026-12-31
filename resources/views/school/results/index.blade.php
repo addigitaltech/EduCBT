@@ -4,6 +4,7 @@
 
 @section('content')
     <h1>Score sheets</h1>
+    <p><a href="{{ route('results.classes') }}">Class results and report cards</a></p>
     @foreach ($errors->all() as $error)<p role="alert">{{ $error }}</p>@endforeach
 
     @can('results.review')
