@@ -164,19 +164,19 @@ Route::middleware(['auth', 'account.active', 'password.changed', 'can:exams.take
 });
 
 Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('results')->controller(\App\Http\Controllers\School\ScoreSheetController::class)->group(function (): void {
-    Route::get('/', 'index')->name('results.index');
+    Route::get('/', 'index')->name('results.index')->middleware('can:results.view');
     Route::middleware('can:results.review')->group(function (): void {
         Route::post('/components', 'component')->name('results.components.store');
         Route::post('/sheets', 'store')->name('results.sheets.store');
         Route::post('/sheets/{sheet}/review', 'review')->name('results.sheets.review');
     });
-    Route::get('/sheets/{sheet}', 'show')->whereNumber('sheet')->name('results.sheets.show');
-    Route::put('/sheets/{sheet}', 'update')->whereNumber('sheet')->name('results.sheets.update');
+    Route::get('/sheets/{sheet}', 'show')->whereNumber('sheet')->name('results.sheets.show')->middleware('can:results.view');
+    Route::put('/sheets/{sheet}', 'update')->whereNumber('sheet')->name('results.sheets.update')->middleware('can:results.enter');
 });
 
 Route::middleware(['auth', 'account.active', 'password.changed'])->prefix('class-results')->controller(\App\Http\Controllers\School\ClassResultController::class)->group(function (): void {
-    Route::get('/', 'index')->name('results.classes');
+    Route::get('/', 'index')->name('results.classes')->middleware('can:results.view');
     Route::post('/', 'compute')->middleware('can:results.review')->name('results.compute');
     Route::post('/{version}/approve', 'approve')->middleware('can:results.approve')->name('results.approve');
-    Route::get('/{version}/report-cards', 'cards')->whereNumber('version')->name('results.cards');
+    Route::get('/{version}/report-cards', 'cards')->whereNumber('version')->name('results.cards')->middleware('can:results.view');
 });

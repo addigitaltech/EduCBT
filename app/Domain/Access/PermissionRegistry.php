@@ -56,6 +56,7 @@ final class PermissionRegistry
             'exams.monitor' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'Watch a running examination, give extra time, end or void an attempt'],
             'exams.results' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'See examination results and download them'],
             'exams.take' => ['scope' => 'school', 'group' => 'Examinations', 'description' => 'Sit examinations assigned to you (students)'],
+            'results.view' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Open the results pages'],
             'results.enter' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Enter and submit scores for assigned subjects'],
             'results.review' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Set up score sheets, then approve or return them'],
             'results.approve' => ['scope' => 'school', 'group' => 'Results', 'description' => 'Approve computed class results'],
