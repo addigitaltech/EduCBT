@@ -42,6 +42,7 @@ final class ResultQueries
             if (! in_array($status, ['draft', 'returned'], true)) {
                 throw new \DomainException('This score sheet is locked.');
             }
+            $this->workflow->audit('results.scores_saved', 'score_sheet', ['id' => $sheetId, 'scores' => $rows]);
             foreach ($rows as $enrolment => $row) {
                 if ($row['status'] === 'entered' && ($row['score'] ?? null) === null) {
                     DB::table('score_entries')->where(['sheet_id' => $sheetId, 'enrolment_id' => $enrolment])->delete();
@@ -120,6 +121,8 @@ final class ResultQueries
                 $imported++;
             }
 
+            $this->workflow->audit('results.scores_imported', 'score_sheet', ['id' => $sheet->id, 'exam_id' => $examId, 'imported' => $imported]);
+
             return ['imported' => $imported, 'skipped' => $students->count() - $imported];
         });
     }
@@ -135,6 +138,7 @@ final class ResultQueries
     public function saveRemarks(int $termId, array $rows): void
     {
         DB::transaction(function () use ($termId, $rows): void {
+            $this->workflow->audit('results.remarks_saved', 'term_remarks', ['term_id' => $termId, 'rows' => $rows]);
             foreach ($rows as $enrolment => $row) {
                 DB::table('term_remarks')->updateOrInsert(['term_id' => $termId, 'enrolment_id' => (int) $enrolment], [
                     'teacher_remark' => $row['teacher_remark'] ?? null,

@@ -2,6 +2,7 @@
 
 namespace App\Domain\Results\Actions;
 
+use App\Domain\Audit\AuditLogger;
 use App\Domain\Results\Grading;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -9,6 +10,12 @@ use Illuminate\Support\Facades\DB;
 /** Callers must check permissions; no routes expose this yet. */
 final class ResultWorkflow
 {
+    /** @param array<string, mixed> $details */
+    public function audit(string $action, string $entity, array $details): void
+    {
+        app(AuditLogger::class)->record($action, $entity, null, null, $details);
+    }
+
     /** A null score with status "absent" or "excused" is never counted as zero. */
     public function saveScore(int $sheetId, int $enrolmentId, ?float $score, string $status = 'entered'): void
     {
@@ -35,6 +42,7 @@ final class ResultWorkflow
     public function submit(int $sheetId, int $userId): void
     {
         $this->move('score_sheets', $sheetId, ['draft', 'returned'], ['status' => 'submitted', 'submitted_by' => $userId]);
+        $this->audit('results.sheet_submitted', 'score_sheet', ['id' => $sheetId]);
     }
 
     public function review(int $sheetId, int $userId, ?string $returnReason = null): void
@@ -44,6 +52,7 @@ final class ResultWorkflow
             'reviewed_by' => $userId,
             'return_reason' => $returnReason,
         ]);
+        $this->audit($returnReason === null ? 'results.sheet_approved' : 'results.sheet_returned', 'score_sheet', ['id' => $sheetId, 'reason' => $returnReason]);
     }
 
     /** Builds a new version from approved sheets only. */
@@ -91,6 +100,8 @@ final class ResultWorkflow
 
             $version = 1 + (int) DB::table('result_versions')->where(['term_id' => $termId, 'class_id' => $classId])->max('version_no');
 
+            $this->audit('results.computed', 'class_result', ['term_id' => $termId, 'class_id' => $classId, 'version_no' => $version]);
+
             return (int) DB::table('result_versions')->insertGetId([
                 'term_id' => $termId, 'class_id' => $classId, 'version_no' => $version,
                 'rows' => json_encode($rows), 'created_at' => now(), 'updated_at' => now(),
@@ -101,6 +112,7 @@ final class ResultWorkflow
     public function approve(int $versionId, int $userId): void
     {
         $this->move('result_versions', $versionId, ['computed'], ['status' => 'approved', 'approved_by' => $userId]);
+        $this->audit('results.approved', 'result_version', ['id' => $versionId]);
     }
 
     /**
